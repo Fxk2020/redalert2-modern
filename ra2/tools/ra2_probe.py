@@ -43,10 +43,9 @@ def flags(gen, windows=False, linux=False):
         # A function that falls off its end returns what eax held, as on the Mac (Apple clang's default
         # -fno-strict-return; the Windows build's lane P19): the host's clang would trap there.
         out.append('-fno-strict-return')
-        # glibc's <sys/cdefs.h> gives its C++ inline wrappers (string.h's memchr, ... at -O2) GNU inline semantics only
-        # where clang says it has them, and clang's MS mode leaves that macro out as it does __GNUC__ (set above).
-        out.append('-D__GNUC_GNU_INLINE__=1')
-        return out
+        # The dialect's collisions with glibc (GNU inline, the 64-bit MS intrinsics, mm_malloc.h) are settled in one
+        # forced include ahead of the prelude (lane L10), as platform/win/dialect_win.hpp does for Windows.
+        return ['-include', str(ROOT / 'platform/linux/dialect_linux.hpp')] + out
     if windows:
         # The x86_64 Windows build (lane P13, as the YR units' there: yr/yr.cmake): yr_win_first.h and
         # platform/win/dialect_win.hpp first, the rewritten Win32 headers ahead of the toolchain's (-isystem),

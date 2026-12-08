@@ -172,10 +172,12 @@ if(RA2_NATIVE_YR)
     # TechnoClass::VoiceDeploy at an MCV's deploy click, "Red Alert 2 stopped" on codex1's PC).
     target_compile_options(ra2_dialect INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:-fno-strict-return>")
   elseif(RA2_LINUX)
-    # x86_64 Linux (lanes L2, L8): the Red Alert 2 units' Linux flags (ra2/tools/ra2_probe.py): a function that falls
-    # off its end returns as on the Mac, and glibc's C++ inline wrappers get the GNU inline semantics clang's MS mode
-    # does not announce.
-    target_compile_options(ra2_dialect INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:-fno-strict-return;-D__GNUC_GNU_INLINE__=1>")
+    # x86_64 Linux (lanes L2, L8, L10): the Red Alert 2 units' Linux flags (ra2/tools/ra2_probe.py): the VC6 dialect on
+    # mingw-w64 headers and glibc (platform/linux/dialect_linux.hpp), before the prelude, and a function that falls off
+    # its end returns as on the Mac.
+    target_compile_options(ra2_dialect BEFORE INTERFACE
+      "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/platform/linux/dialect_linux.hpp>")
+    target_compile_options(ra2_dialect INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:-fno-strict-return>")
   endif()
   # The host's Apple frameworks and zlib, and what link_closure.py counts as system.
   if(WIN32)

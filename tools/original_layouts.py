@@ -58,9 +58,11 @@ DIALECT = ['-std=c++17', '-fms-extensions', '-fms-compatibility', '-fdelayed-tem
 # llvm-mingw clang++ with its forced dialect header, as cmake/windows.cmake does).
 WIN_DIALECT = ROOT / 'platform/win/dialect_win.hpp'
 # The Linux build (lane L6): the host compiler's own target, as the build compiles the units (the Mac's flags
-# without -arch arm64, which clang refuses for an ELF target), and RA2PORT_ALLOW_HOST for prelude.hpp's arm64 check.
+# without -arch arm64, which clang refuses for an ELF target), and RA2PORT_ALLOW_HOST for prelude.hpp's arm64 check;
+# its forced dialect header first, as the build has it (lane L10: platform/linux/dialect_linux.hpp).
+LINUX_DIALECT = ROOT / 'platform/linux/dialect_linux.hpp'
 TRIPLES = {'i686': ['-target', 'i686-pc-windows-msvc', '-DRA2PORT_ALLOW_HOST'], 'arm64': ['-arch', 'arm64'],
-           'win64': ['-include', str(WIN_DIALECT)], 'linux64': ['-DRA2PORT_ALLOW_HOST']}
+           'win64': ['-include', str(WIN_DIALECT)], 'linux64': ['-include', str(LINUX_DIALECT), '-DRA2PORT_ALLOW_HOST']}
 NATIVE = 'arm64'          # --target windows: 'win64'; --target linux: 'linux64'
 def default_cxx():
     """The C++ compiler to dump layouts with: `clang++` where that name exists, else the versioned

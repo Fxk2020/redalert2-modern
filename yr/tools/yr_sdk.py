@@ -31,15 +31,8 @@ TOKENS = [(re.compile(r'\bu_long\b'), 'ra2ws_u_long'), (re.compile(r'\bfd_set\b'
           (re.compile(r'\btimeval\b'), 'ra2ws_timeval')]
 # The host's <arpa/inet.h> defines the byte-order functions as macros; Winsock declares them.
 PREPEND = {name: '#undef htonl\n#undef htons\n#undef ntohl\n#undef ntohs\n' for name in ('winsock.h', 'winsock2.h')}
-# The x86_64 Linux build (lane L2): clang's MS builtins of 64-bit operands take int64_t, a long on LP64 Linux (a long
-# long on Darwin and Windows), and mingw's x86_64 declarations of them (unsigned __int64, a long long) conflict. They
-# are marked as defined there, so clang's own builtins serve; the arm64 Mac never reads the x86_64 ones.
-INTRIN_INT64 = ('_interlockedbittestandset64', '_interlockedbittestandreset64', '_InterlockedAnd64', '_InterlockedOr64',
-                '_InterlockedXor64', '_InterlockedIncrement64', '_InterlockedDecrement64', '_InterlockedExchange64',
-                '_InterlockedExchangeAdd64', '_bittest64', '_bittestandcomplement64', '_bittestandreset64',
-                '_bittestandset64')
-PREPEND['psdk_inc/intrin-impl.h'] = ('#if defined(__linux__) && defined(__x86_64__)\n'
-                                     + ''.join('#define __INTRINSIC_DEFINED_%s\n' % n for n in INTRIN_INT64) + '#endif\n')
+# (The x86_64 Linux build's 64-bit MS intrinsics, lane L2, are marked defined by its forced include instead,
+# platform/linux/dialect_linux.hpp, lane L10: a macro reaches them, so the generated intrin-impl.h is the Mac's.)
 
 
 # After the rewrites, per header:

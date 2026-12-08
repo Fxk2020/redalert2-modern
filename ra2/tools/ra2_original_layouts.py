@@ -86,7 +86,8 @@ def rb_args(unit, triple, cache):
     if triple == 'linux64':
         # The Linux build (lane L6; ra2/ra2.cmake passes --target linux): the Mac's units' flags on the host's own
         # target (LP64, Itanium; clang refuses -arch for ELF; TRIPLES adds RA2PORT_ALLOW_HOST for prelude.hpp's arm64
-        # check, as ra2_probe.py's Linux flags have it), glibc's headers ahead of the rewritten mingw ones.
+        # check, as ra2_probe.py's Linux flags have it; ol.TRIPLES also has the forced platform/linux/dialect_linux.hpp,
+        # which the -include pairs dropped above held), glibc's headers ahead of the rewritten mingw ones.
         return ([ol.CXX['linux64']] + ol.TRIPLES['linux64'] + out + dump +
                 ['-include', str(ol.PRELUDE), '-include', str(ol.YR_SDK / 'yr_prelude.h'),
                  '-idirafter', str(GEN / 'mingw'), str(unit)])
