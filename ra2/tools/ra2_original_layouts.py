@@ -53,7 +53,12 @@ def i686_support(gen, cache):
 
 
 def rb_args(unit, triple, cache):
-    base = [f for f in rb_flags(GEN) if f not in ('-O2', '-arch', 'arm64', '-fno-zero-initialized-in-bss', '-ferror-limit=50')]
+    # The probe's flags for the target being dumped: without linux=True the Linux build's own two
+    # additions are missing -- -stdlib=libc++ and the dialect header's force-include -- and the dump
+    # stops at "fatal error: 'cmath' file not found" (the Mac's flags on an x86_64 host), after which
+    # 70 of the save-format classes have no layout. -arch arm64 is dropped below as before.
+    base = [f for f in rb_flags(GEN, linux=(triple == 'linux64'))
+            if f not in ('-O2', '-arch', 'arm64', '-fno-zero-initialized-in-bss', '-ferror-limit=50')]
     # rb_flags is a flat list: drop the native prelude pair and the mingw include, re-added per triple.
     out, skip = [], 0
     for i, f in enumerate(base):
@@ -67,7 +72,7 @@ def rb_args(unit, triple, cache):
     dump = ['-fsyntax-only', '-Xclang', '-fdump-record-layouts-complete', '-Xclang', '-fdump-record-layouts-canonical']
     if triple == 'i686':
         d = i686_support(GEN, cache)
-        return (['clang++', '-target', 'i686-pc-windows-msvc', '-ffreestanding', '-U_MSC_VER', '-D_X86_=1',
+        return ([ol.CXX['i686'], '-target', 'i686-pc-windows-msvc', '-ffreestanding', '-U_MSC_VER', '-D_X86_=1',
                  '-DRA2PORT_ALLOW_HOST', '-I', str(ol.YR_SDK / 'i686')] + out + dump +
                 ['-include', str(d / 'prelude_i686.hpp'), '-include', str(d / 'yr_prelude_i686.h'),
                  '-idirafter', str(d / 'ov'), '-idirafter', str(GEN / ('mingw-i686' if (GEN / 'mingw-i686').is_dir() else 'mingw')),
@@ -85,7 +90,7 @@ def rb_args(unit, triple, cache):
         return ([ol.CXX['linux64']] + ol.TRIPLES['linux64'] + out + dump +
                 ['-include', str(ol.PRELUDE), '-include', str(ol.YR_SDK / 'yr_prelude.h'),
                  '-idirafter', str(GEN / 'mingw'), str(unit)])
-    return (['clang++', '-arch', 'arm64'] + out + dump +
+    return ([ol.CXX['arm64'], '-arch', 'arm64'] + out + dump +
             ['-include', str(ol.PRELUDE), '-include', str(ol.YR_SDK / 'yr_prelude.h'),
              '-idirafter', str(GEN / 'mingw'), str(unit)])
 

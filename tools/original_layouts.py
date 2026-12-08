@@ -38,6 +38,7 @@ import difflib
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -61,7 +62,18 @@ WIN_DIALECT = ROOT / 'platform/win/dialect_win.hpp'
 TRIPLES = {'i686': ['-target', 'i686-pc-windows-msvc', '-DRA2PORT_ALLOW_HOST'], 'arm64': ['-arch', 'arm64'],
            'win64': ['-include', str(WIN_DIALECT)], 'linux64': ['-DRA2PORT_ALLOW_HOST']}
 NATIVE = 'arm64'          # --target windows: 'win64'; --target linux: 'linux64'
-CXX = {'i686': 'clang++', 'arm64': 'clang++', 'win64': 'clang++', 'linux64': 'clang++'}
+def default_cxx():
+    """The C++ compiler to dump layouts with: `clang++` where that name exists, else the versioned
+    package a distribution installs (Debian and Ubuntu ship clang++-21 with no unversioned symlink), so
+    the layout test runs without being told a compiler."""
+    for name in ('clang++', 'clang++-21', 'clang++-20', 'clang++-19', 'clang++-18'):
+        if shutil.which(name):
+            return name
+    return 'clang++'   # none found: the failed dump names it
+
+
+_CXX = default_cxx()
+CXX = {'i686': _CXX, 'arm64': _CXX, 'win64': _CXX, 'linux64': _CXX}
 # Builtin sizes per target (canonical types: typedefs resolved).
 SCALAR = {'char': 1, 'signed char': 1, 'unsigned char': 1, '_Bool': 1, 'bool': 1,
           'short': 2, 'unsigned short': 2, 'wchar_t': 2, 'char16_t': 2,
@@ -563,7 +575,7 @@ def yr_args(build, unit, triple, cache):
     inc = ['-I', str(YR_SDK), '-I', str(gen / 'hdr'), '-I', str(gen / 'hdr/vqalib')]
     if triple == 'i686':
         d = yr_i686_support(build, cache)
-        return (['clang++', '-target', 'i686-pc-windows-msvc', '-ffreestanding', '-U_MSC_VER', '-D_X86_=1',
+        return ([CXX['i686'], '-target', 'i686-pc-windows-msvc', '-ffreestanding', '-U_MSC_VER', '-D_X86_=1',
                  '-DRA2PORT_ALLOW_HOST'] + YR_DEFINES + ['-I', str(YR_SDK / 'i686')] + inc + DIALECT + YR_WARNINGS +
                 ['-include', str(d / 'prelude_i686.hpp'), '-include', str(d / 'yr_prelude_i686.h'),
                  '-idirafter', str(d / 'ov'), '-idirafter', str(yr_i686_headers(build)), str(unit)])
