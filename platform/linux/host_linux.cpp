@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Linux implementations of the host's operating-system services (platform/sdl/host_os.hpp;
-// host_apple.mm is the macOS/iOS file, platform/win/host_win.cpp the Windows one). Native x86_64
-// Linux spike (LINUX-SPIKE.md): XDG folders, fork/exec, xdg-open.
-#include "host_os.hpp"
+// platform/sdl/host_apple.mm is the macOS/iOS file, platform/win/host_win.cpp the Windows one). Native x86_64
+// Linux spike (docs/linux-port-notes.md): XDG folders, fork/exec, xdg-open.
+#include "../sdl/host_os.hpp"
 
 #include <limits.h>
 #include <signal.h>

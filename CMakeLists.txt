@@ -120,7 +120,7 @@ if(APPLE)
 elseif(WIN32)
   list(APPEND ra2_host_sources platform/win/host_win.cpp)
 elseif(RA2_LINUX)
-  list(APPEND ra2_host_sources platform/sdl/host_linux.cpp)   # lane L1: the host's Linux services
+  list(APPEND ra2_host_sources platform/linux/host_linux.cpp)   # lane L1: the host's Linux services
 endif()
 add_library(ra2_host_objs OBJECT ${ra2_host_sources})
 target_link_libraries(ra2_host_objs PRIVATE SDL3::SDL3 ra2_port)

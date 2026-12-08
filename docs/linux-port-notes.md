@@ -65,7 +65,7 @@ Settings, saves and the log go to the XDG folders: `~/.config/RA2Native`, `~/.lo
   short>` libc++ removed, as the Windows build does. `yr_units.py` also writes each header under the exact spelling an
   `#include` asks for (Linux file names are case-sensitive; on the Mac and Windows this writes nothing).
 - **OS seams**: `port/src/os_linux.cpp` (clocks, thread ids, `statfs` and `/proc/self/mounts`, `sysinfo`,
-  `REG_RIP`/`REG_RBP`) and `platform/sdl/host_linux.cpp` (`/proc/self/exe`, XDG folders, fork/exec for the crash
+  `REG_RIP`/`REG_RBP`) and `platform/linux/host_linux.cpp` (`/proc/self/exe`, XDG folders, fork/exec for the crash
   report and relaunch, `xdg-open`). `original_save.cpp` finds the image with `dl_iterate_phdr`; `wsock32.cpp` sets
   no `sin_len`; `mod_import.cpp` unpacks mods with zlib as the Mac does; the window icon comes from game.exe as on
   Windows.

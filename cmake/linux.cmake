@@ -5,7 +5,7 @@
 # (ra2_probe.py --target linux). ELF names carry no leading underscore, as Windows COFF, so the sources that name
 # symbols in assembler labels are compiled from the Windows build's copies (tools/coff_asm_labels.py,
 # yr/tools/yr_coff.py) and the link tools read them as on Windows; C++ names keep the Itanium (Mac) mangling.
-# platform/sdl/host_linux.cpp and port/src/os_linux.cpp are the host's and the port's operating-system services.
+# platform/linux/host_linux.cpp and port/src/os_linux.cpp are the host's and the port's operating-system services.
 # SDL3 is the installed package (find_package), the C++ runtime the distribution's libc++ (CMakeLists.txt).
 if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
   # The units' VC6 dialect (-fms-extensions, -fwritable-strings, -fdelayed-template-parsing ...) is clang's.
