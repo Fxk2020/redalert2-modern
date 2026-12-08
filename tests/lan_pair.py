@@ -178,10 +178,20 @@ class Instance:
         self.name, self.prefix = name, prefix
         folder = os.path.join(work, name)
         shutil.rmtree(folder, ignore_errors=True)
-        game = os.path.join(folder, 'home', 'Library', 'Application Support', 'RA2Native', 'Game')
+        # Where the host keeps the game's own files for this HOME: the Mac's Application Support folder, or
+        # the XDG data directory a Linux launch uses (platform/linux/host_linux.cpp: settings_dir()/Game),
+        # where the INI is lower case. The Mac path was hardcoded, so on Linux neither instance's [MultiPlayer]
+        # Handle was ever read: both games came up with the same default nickname and the lobby refused the
+        # second one with "name must be unique", which is what stalled this check.
+        if sys.platform.startswith('linux'):
+            game = os.path.join(folder, 'home', '.local', 'share', 'RA2Native', 'Game')
+            ini_name = 'ra2.ini'
+        else:
+            game = os.path.join(folder, 'home', 'Library', 'Application Support', 'RA2Native', 'Game')
+            ini_name = 'RA2.INI'
         os.makedirs(game)
         ini = '[MultiPlayer]\nHandle=%s\n\n[Video]\nScreenWidth=1024\nScreenHeight=768\n' % handle(name)
-        with open(os.path.join(game, 'RA2.INI'), 'w') as f:
+        with open(os.path.join(game, ini_name), 'w') as f:
             f.write(ini)
         if prefix:      # a Windows build's settings folder: the prefix's AppData\Local\RA2Native
             import glob
