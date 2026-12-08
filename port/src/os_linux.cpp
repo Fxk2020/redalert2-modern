@@ -4,7 +4,9 @@
 #if defined(__linux__)
 #include "os.hpp"
 #include <mntent.h>
+#include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/statfs.h>
 #include <sys/syscall.h>

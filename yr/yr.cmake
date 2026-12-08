@@ -262,11 +262,11 @@ endif()
 if(ra2_yr_linux)
   # The x86_64 Linux build (lane L8): the Windows build's link on ELF. lld keeps the first of repeated definitions in
   # link order (--allow-multiple-definition, as VC6's COMDATs and the RA2 game's link), the address aliases are
-  # --defsym lines in <alias_list> (link_closure.py --target linux) read as a response file. <target> is yr-native or
+  # --defsym lines in <alias_list> (link_closure.py --target linux) read as lld's response file (-Wl,@: cmake/linux.cmake). <target> is yr-native or
   # an engine (yr/combined.cmake: Red Alert 2's with the rebuild's list). zlib: the host's mod import
   # (platform/sdl/mod_import.cpp).
   function(ra2_yr_linux_link target alias_list)
-    target_link_options(${target} PRIVATE -fuse-ld=lld "LINKER:--allow-multiple-definition" "LINKER:@${alias_list}")
+    target_link_options(${target} PRIVATE -fuse-ld=lld "LINKER:--allow-multiple-definition" "-Wl,@${alias_list}")
     set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${alias_list}")
     target_link_libraries(${target} PRIVATE z ${CMAKE_DL_LIBS})
   endfunction()

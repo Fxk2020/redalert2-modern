@@ -50,6 +50,10 @@ function(ra2_windows_coff_sources out_var)
   set(${out_var} "${compiled}" PARENT_SCOPE)
 endfunction()
 
+# The port's UTF-16 strings (storage.cpp) on libc++, which no longer has generic character traits: the Windows build's
+# specialisation (platform/win/port_compat.h), force-included.
+target_compile_options(ra2_port PRIVATE "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/port/include/ra2port/linux_char_traits.hpp")
+
 # The library whose exports link_closure.py counts as system besides those the compiler's driver links (glibc,
 # libc++, libgcc_s) and zlib, which it finds itself: SDL3 (SDL3::SDL3 is an alias of the installed libSDL3.so, or of
 # the static library a source build, RA2_SDL_SOURCE, makes, as the iOS build links it).
@@ -58,11 +62,12 @@ set(RA2_LINUX_SYSTEM_LIBS "$<TARGET_FILE:SDL3::SDL3>")
 find_package(ZLIB REQUIRED)
 
 # The game's link. lld (-fuse-ld=lld) reads the alias list as a response file (link_closure.py --target linux writes
-# one --defsym=<alias>=<target> per line; ld64 takes -alias_list, COFF -alternatename). The exact build's units may
+# one --defsym=<alias>=<target> per line; ld64 takes -alias_list, COFF -alternatename), given as -Wl,@<file>: CMake's
+# LINKER:@<file> is -Xlinker @<file>, which clang's driver expands as its own response file. The exact build's units may
 # each carry a copy of one definition (VC6 COMDATs, repeated callees): weaken_duplicates.py marks them weak on macOS;
 # here, as on Windows, lld keeps the first in link order (the original's unit order) with --allow-multiple-definition.
 # The main thread's stack is the process's (ulimit -s, 8 MiB by default: the size the Mac and Windows builds set).
 function(ra2_linux_game_link target alias_list)
-  target_link_options(${target} PRIVATE -fuse-ld=lld "LINKER:--allow-multiple-definition" "LINKER:@${alias_list}")
+  target_link_options(${target} PRIVATE -fuse-ld=lld "LINKER:--allow-multiple-definition" "-Wl,@${alias_list}")
   target_link_libraries(${target} PRIVATE ZLIB::ZLIB)
 endfunction()
