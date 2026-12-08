@@ -244,6 +244,11 @@ void progress_count(const char *counter, const char *detail)
 
 extern "C" {
 
+// Whether --run-to armed a test run. The host asks this where a test run must keep the game's own
+// behaviour (host.cpp's widescreen: a played desktop follows the window, a comparison test needs the
+// mode the INI names).
+int ra2port_is_test_run(void) { return ra2port::state().active ? 1 : 0; }
+
 // --run-to=<milestone> [--run-seconds=N]: arms the progress log, the watchdog
 // and the fault summary. Unknown milestone names are accepted (they are never
 // reached, so the run ends at a trap, a fault or the time limit).
