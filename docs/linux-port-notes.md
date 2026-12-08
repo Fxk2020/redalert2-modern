@@ -3,7 +3,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
 Status (2026-12-08): `./build.sh linux` (Red Alert 2) and `./build.sh linux-one` (both games behind the one-game host)
-build and link on x86_64 Linux, and both reach their main menus with the Steam game files. On hammond the `static`
+build and link on x86_64 Linux, and both reach their main menus with the Steam game files. On a CachyOS desktop the `static`
 and `ra2-quick` checks run: 16 of 20 pass, the two routes that need the install's own saves skip (Steam's copy has
 none), and two picture checks fail (`ra2-native-resolution` and `ra2-native-pause-screen`, below). No game has been
 played to the end. The Mac and Windows paths are meant to be unchanged: the
@@ -106,7 +106,7 @@ the install they were written against. Steam's RA2.INI says 640x480, so on Linux
 
 - The other ctests on Linux (`ra2-main`, the campaign replays, resaves, chain, step; the YR and one-game rows), and
   the AddressSanitizer and UBSan builds.
-- `ra2-native-resolution` on a HiDPI desktop: hammond's display is at 2x, so the window dumps are 2880x1800 for a
+- `ra2-native-resolution` on a HiDPI desktop: at 2x scale the window dumps are 2880x1800 for a
   1440x900 window, and the check's margin test (`tests/resolution_change.py`, which takes the dump's size as the
   game's) counts the menu itself as leftovers. aquasock reports it passing at 1x.
 - `ra2-native-pause-screen`: the Allied backdrop is lit in 87% of its tiles where the check wants 90% (93.6% on the

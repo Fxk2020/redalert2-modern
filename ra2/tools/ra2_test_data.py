@@ -5,7 +5,7 @@
 The routes' menu clicks (ra2/tests/ra2_routes.py START, tools/ra2_skirmish_wrap.py, main's tests through
 it) are game pixels at 1024x768, the resolution in the RA2.INI of the install they were written against.
 The game runs at whatever its RA2.INI's [Video] says, and the write folder each check starts empty, so the
-data folder's own RA2.INI decides. The Steam copy ships ScreenWidth=640 / ScreenHeight=480: on hammond every
+data folder's own RA2.INI decides. The Steam copy ships ScreenWidth=640 / ScreenHeight=480: on a CachyOS desktop every
 route reached the main menu, its first click (834,304, off a 640x480 screen) opened the wrong dialog and
 no skirmish ever started (13 of 20 ra2-quick checks failed the same way). The user's game folder is read
 only to the checks and is never changed, so this makes a folder beside the build: a symbolic link to each
