@@ -7,7 +7,7 @@ flags of yr_units_objs (the RA2 dialect, the port prelude and the YR prelude, th
 rewritten by yr/tools/yr_sdk.py). Writes OUT/probe.json: per unit ok/failed, error counts and
 the first errors, and a tally of error sites (file:line) across units.
 
-    python3 ra2/tools/ra2_probe.py --gen build/mac/gen [--obj] [-j 6] [--only a,b]
+    python3 ra2/tools/ra2_probe.py --gen build/mac/gen [--obj] [-j 6] [--only a,b] [--target linux]
 """
 import argparse
 import collections
@@ -27,8 +27,23 @@ import host_tools  # noqa: E402
 MINGW = os.environ.get('RA2_LLVM_MINGW', '')
 
 
-def flags(gen, windows=False):
+def flags(gen, windows=False, linux=False):
     sdk = ROOT / 'yr/sdk'
+    if linux:
+        # The x86_64 Linux build (lane L2): LP64 as the Mac, so the Mac's flags, the same rewritten Win32 headers
+        # (long -> RA2_LONG, after the host's C library: -idirafter, glibc's headers win) and the host's own target
+        # (clang's default triple, x86_64-pc-linux-gnu; its default C++ library, libstdc++) instead of -arch arm64.
+        # RA2PORT_ALLOW_HOST: prelude.hpp's arm64 check passes, as platform/win/dialect_win.hpp lets the Windows build's.
+        out = ['-DRA2PORT_ALLOW_HOST=1'] + flags(gen)
+        i = out.index('-arch')
+        del out[i:i + 2]
+        # A function that falls off its end returns what eax held, as on the Mac (Apple clang's default
+        # -fno-strict-return; the Windows build's lane P19): the host's clang would trap there.
+        out.append('-fno-strict-return')
+        # glibc's <sys/cdefs.h> gives its C++ inline wrappers (string.h's memchr, ... at -O2) GNU inline semantics only
+        # where clang says it has them, and clang's MS mode leaves that macro out as it does __GNUC__ (set above).
+        out.append('-D__GNUC_GNU_INLINE__=1')
+        return out
     if windows:
         # The x86_64 Windows build (lane P13, as the YR units' there: yr/yr.cmake): yr_win_first.h and
         # platform/win/dialect_win.hpp first, the rewritten Win32 headers ahead of the toolchain's (-isystem),
@@ -60,13 +75,13 @@ def flags(gen, windows=False):
             '-idirafter', str(gen / 'mingw'), '-fno-zero-initialized-in-bss']
 
 
-def cmake_flags(gen, windows=False):
+def cmake_flags(gen, windows=False, linux=False):
     """The units' flags as ra2/ra2.cmake reads them (';'-separated), every path in forward slashes (lane P48).
 
     ra2.cmake passes each two-word option (-include <path>, ...) as one SHELL: option, which CMake splits as a Unix
     shell would: on a Windows host pathlib's backslashes were taken as escapes and dropped, so clang was asked for
     C:ra2w...yrsdkyr_win_first.h (codex1's PC, ahtoi.cpp and audattr.cpp, the first units built)."""
-    return ';'.join(host_tools.slashed(f) for f in flags(gen, windows))
+    return ';'.join(host_tools.slashed(f) for f in flags(gen, windows, linux))
 
 
 ERR = re.compile(r'^(.*?):(\d+):\d+: (?:fatal )?error: (.*)$', re.M)
@@ -78,8 +93,9 @@ def main():
     ap.add_argument('--asan', action='store_true', help='AddressSanitizer objects (OUT/obj[-nm]-asan), for diagnosing heap faults')
     ap.add_argument('--print-flags', action='store_true',
                     help="make the rewritten mingw headers if needed, print the units' compile flags (';'-separated, for CMake) and stop")
-    ap.add_argument('--target', choices=('apple', 'windows'), default='apple',
-                    help="windows: the x86_64 Windows build's flags and headers (the macOS SDK's C headers named by --host-headers)")
+    ap.add_argument('--target', choices=('apple', 'windows', 'linux'), default='apple',
+                    help="windows: the x86_64 Windows build's flags and headers (the macOS SDK's C headers named by --host-headers); "
+                         "linux: the x86_64 Linux build's (the Mac's headers and flags on the host's target; no --host-headers)")
     ap.add_argument('--host-headers', default='', help='the Windows build: <macOS SDK>/usr/include (yr_sdk.py --host-headers)')
     ap.add_argument('--obj', action='store_true', help='compile to OUT/obj/*.o instead of -fsyntax-only')
     ap.add_argument('-j', type=int, default=6)
@@ -105,11 +121,12 @@ def main():
         subprocess.run([sys.executable, '-B', str(ROOT / 'yr/tools/yr_sdk.py'), '--mingw', str(mingw[0]),
                         '--out', str(gen / 'mingw-i686')], check=True, stdout=sys.stderr)
     if a.print_flags:
-        print(cmake_flags(gen, a.target == 'windows'), end='')
+        print(cmake_flags(gen, a.target == 'windows', a.target == 'linux'), end='')
         return
     only = set(x for x in a.only.split(',') if x)
     units = sorted(u for u in (gen / 'units').glob('*.cpp') if not only or u.stem in only or u.name in only)
-    base = ['clang++'] + flags(gen) + (['-DRA2_NON_MATCHING'] if a.non_matching else [])
+    # The Linux build's units compile with its own flags (lane L2); the Mac's otherwise, as before.
+    base = ['clang++'] + flags(gen, linux=a.target == 'linux') + (['-DRA2_NON_MATCHING'] if a.non_matching else [])
     objdir = gen / ('obj-nm' if a.non_matching else 'obj')
     if a.asan:
         base += ['-fsanitize=address', '-fsanitize-recover=address', '-fno-sanitize-address-use-after-scope', '-fno-omit-frame-pointer', '-g1']   # Westwood's straws unlink from destroyed neighbours (benign)

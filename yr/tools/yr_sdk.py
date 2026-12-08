@@ -31,10 +31,19 @@ TOKENS = [(re.compile(r'\bu_long\b'), 'ra2ws_u_long'), (re.compile(r'\bfd_set\b'
           (re.compile(r'\btimeval\b'), 'ra2ws_timeval')]
 # The host's <arpa/inet.h> defines the byte-order functions as macros; Winsock declares them.
 PREPEND = {name: '#undef htonl\n#undef htons\n#undef ntohl\n#undef ntohs\n' for name in ('winsock.h', 'winsock2.h')}
+# The x86_64 Linux build (lane L2): clang's MS builtins of 64-bit operands take int64_t, a long on LP64 Linux (a long
+# long on Darwin and Windows), and mingw's x86_64 declarations of them (unsigned __int64, a long long) conflict. They
+# are marked as defined there, so clang's own builtins serve; the arm64 Mac never reads the x86_64 ones.
+INTRIN_INT64 = ('_interlockedbittestandset64', '_interlockedbittestandreset64', '_InterlockedAnd64', '_InterlockedOr64',
+                '_InterlockedXor64', '_InterlockedIncrement64', '_InterlockedDecrement64', '_InterlockedExchange64',
+                '_InterlockedExchangeAdd64', '_bittest64', '_bittestandcomplement64', '_bittestandreset64',
+                '_bittestandset64')
+PREPEND['psdk_inc/intrin-impl.h'] = ('#if defined(__linux__) && defined(__x86_64__)\n'
+                                     + ''.join('#define __INTRINSIC_DEFINED_%s\n' % n for n in INTRIN_INT64) + '#endif\n')
 
 
 # After the rewrites, per header:
-# - corecrt.h: mbstate_t is the host's (its <wchar.h> declares it first).
+# - corecrt.h: mbstate_t is the host's (its <wchar.h> declares it first: the macOS SDK's, glibc's on Linux).
 # - comip.h: a smart pointer compared with NULL (the host's __null, a long on LP64) has int and
 #   long long overloads to choose from; VC6 had int. A long overload decides it as int would.
 # - winuser.h: DLGPROC returns BOOL as the YR tree's dialog procedures do (the Win64 header has
@@ -104,7 +113,7 @@ POST = {
     'rpcndr.h': [('#define MIDL_INTERFACE(x) struct\n', '#define MIDL_INTERFACE(x) struct __declspec(uuid(x)) __declspec(novtable)\n')],
     'winnt.h': [('#ifndef DECLSPEC_UUID\n#define DECLSPEC_UUID(x)\n', '#ifndef DECLSPEC_UUID\n#define DECLSPEC_UUID(x) __declspec(uuid(x))\n')],
     'corecrt.h': [('#ifndef __CYGWIN__ /* Cygwin defines mbstate_t themselves */',
-                   '#if !defined(__CYGWIN__) && !defined(__APPLE__) /* the host defines mbstate_t */')],
+                   '#if !defined(__CYGWIN__) && !defined(__APPLE__) && !defined(__linux__) /* the host defines mbstate_t */')],
     'comip.h': [('bool operator!=(int null) { return !(operator==(null)); }',
                  'bool operator!=(int null) { return !(operator==(null)); }\n'
                  '  bool operator==(__typeof__(0L) null) { return operator==((int)null); }\n'
