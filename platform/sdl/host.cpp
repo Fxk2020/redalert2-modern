@@ -2882,10 +2882,11 @@ void game_held(bool on)
 
 // The game's own icon on its window (lane C15d: the class icon from the user's game.exe,
 // read at run time): the title bar and the taskbar on Windows. The Mac and iOS apps keep
-// their bundle icons (an SDL window icon would replace the Dock's).
+// their bundle icons (an SDL window icon would replace the Dock's). Linux (lane L7) has no
+// bundle and no icon in the repo, so its window takes game.exe's icon as Windows does.
 void set_window_icon(void *host_window, const uint32_t *argb, int width, int height)
 {
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__linux__)
     SDL_Window *w = (SDL_Window *)host_window;
     SDL_Surface *icon = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_ARGB8888, (void *)argb, width * 4);
     if (w && icon) {
@@ -3026,6 +3027,9 @@ void ra2_sdl_host_options(bool app, bool fullscreen, void (*on_quit)())
     // screen at start: app_mode.hpp game_resolution).
 #if defined(__APPLE__)
     widescreen = app && !SDL_HasScreenKeyboardSupport();     // the Mac app (Windows keeps its modes)
+#elif defined(__linux__)
+    // Linux (lane L7): a desktop window the player sizes, as on the Mac.
+    widescreen = app && !SDL_HasScreenKeyboardSupport();
 #endif
     want_fullscreen = fullscreen;
     before_exit = on_quit;

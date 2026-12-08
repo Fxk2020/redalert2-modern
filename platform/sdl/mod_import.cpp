@@ -18,8 +18,13 @@
 #include <sys/stat.h>
 #include <string>
 #include <vector>
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__linux__)
+// Linux (lane L7) unpacks a .zip as the Mac and iOS do: zlib is a system library there too
+// (Windows has none, so its Mods folder takes folders only).
 #include <zlib.h>
+#endif
+#if defined(__linux__)
+#include <unistd.h>   // rmdir (the Mac's headers bring it in)
 #endif
 
 namespace {
@@ -63,7 +68,7 @@ bool safe_name(const std::string &name)
     return true;
 }
 
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__linux__)
 // Unpacks a .zip (stored and deflated entries; no ZIP64, no encryption) into folder. When every entry
 // sits in one top folder, that folder's contents go to folder (a zipped mod folder). False on an
 // archive it cannot read; nothing half written is left as the mod (the caller unpacks into a temporary
@@ -176,7 +181,7 @@ namespace mods {
 int import_zips(const std::string &mods_dir)
 {
     int imported = 0;
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__linux__)
     DIR *d = opendir(mods_dir.c_str());
     if (!d) return 0;
     std::vector<std::string> zips;
