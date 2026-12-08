@@ -51,6 +51,7 @@ On a Mac with Apple silicon:
 | `./build.sh mac-one` | `build/mac/RA2YR.app`: Red Alert 2 and Yuri's Revenge in one Mac app |
 | `./build.sh windows` / `yr-windows` | `build/windows/RA2Native.exe` / `YRNative.exe` (each self-contained) |
 | `./build.sh windows-one` | `build/windows-one/RA2/`: both games for Windows, `RA2.exe` (the folder is the app) |
+| `./build.sh linux` / `linux-one` | on an x86_64 Linux host: `build/linux/ra2-native` / `build/linux-one/ra2yr-native` with `ra2-engine.so` and `yr-engine.so` (needs libc++; `docs/linux-port-notes.md`) |
 | `./build.sh all` | mac, mac-one, ios simulator, windows, yr-windows and windows-one in turn |
 | `packaging/make_release.sh` | `dist/`: the binary release (Mac zip, Windows zip, unsigned iOS .ipa, notes, SHA-256 sums; players: `docs/PLAYING.md`) |
 

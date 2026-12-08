@@ -1,0 +1,99 @@
+# Native x86_64 Linux build (lanes L1-L8)
+
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
+Status (2026-12-08): `./build.sh linux` (Red Alert 2) and `./build.sh linux-one` (both games behind the one-game host)
+build and link on x86_64 Linux, and both reach their main menus with the Steam game files. The ctests have not been
+run on Linux yet, and no game has been played to the end. The Mac and Windows paths are meant to be unchanged: the
+link and data tools' Mac and Windows outputs were compared byte for byte before and after, but the Mac and Windows
+targets have not been rebuilt with these changes.
+
+## Building
+
+Checked on CachyOS (Arch based) with clang 23.1.5, lld, CMake 4.5.1 and the system SDL3 (3.4.22).
+
+- **libc++ is required** (Arch: `pacman --sync libc++`). The units are built in clang's MS mode with a 16-bit
+  `wchar_t`, and libstdc++ cannot work with that: it specializes for `wchar_t` and `unsigned short`, which are one
+  type here, and needs `char16_t`, which MS mode turns off. Everything (units, port, host, glue) compiles and links
+  against libc++.
+- The llvm-mingw 20261020 Linux release (`llvm-mingw-20261020-ucrt-ubuntu-22.04-x86_64`) at `RA2_LLVM_MINGW` or
+  under `toolchains/`, for the Win32 and DirectX headers, as on the other platforms.
+- Ninja, Python 3, and `llvm-nm`/`llvm-cxxfilt` (the GNU `c++filt` does not demangle the Mach-O spelling the tools
+  use; `tools/host_tools.py` prefers the LLVM ones).
+- A shell with no `XDG_RUNTIME_DIR` (SSH) needs `XDG_RUNTIME_DIR=/run/user/$(id -u)`, or SDL finds no display or
+  audio.
+
+```
+./build.sh linux        # build/linux/ra2-native
+./build.sh linux-one    # build/linux-one/ra2yr-native with ra2-engine.so and yr-engine.so
+build/linux/ra2-native --data-dir <your game folder> --run-to=menu --run-seconds=60 --write-dir=<scratch>
+```
+
+Settings, saves and the log go to the XDG folders: `~/.config/RA2Native`, `~/.local/share/RA2Native`,
+`~/.local/state/RA2Native`.
+
+## How Linux fits the existing build
+
+- **Like the Mac for types, like Windows for names.** Linux x86_64 is LP64, so the units compile with the Mac's flags
+  less `-arch arm64` (`ra2/tools/ra2_probe.py --target linux`, plus `-fno-strict-return` and
+  `-D__GNUC_GNU_INLINE__=1`, which clang's MS mode drops and glibc's `string.h` needs). ELF names have no leading
+  underscore, as COFF has none, so the Windows paths that drop one underscore (`coff_asm_labels.py`, `yr_coff.py`,
+  `ra2_windows_coff_sources`) apply as they are. C++ mangling is Itanium (LP64 `l`/`m`), so the Win64 spelling swap in
+  `link_closure.py` now has its own switch and stays Windows-only.
+- **Link closure** (`tools/link_closure.py --target linux`): system names from the ELF shared libraries' default
+  version exports (glibc, libc++, libc++abi, libgcc_s, zlib, SDL3), the startup files, `libc_nonshared.a` and the
+  sanitizer runtimes found through `--cxx`, and lld's own names (`__start_`/`__stop_` for any section). Aliases are
+  written as `--defsym=alias=target` lines, passed with `-Wl,@alias_list.txt` (CMake's `LINKER:@` form lets clang
+  read the file itself, and it rejects the lines). Linking uses lld with `--allow-multiple-definition` in place of
+  `weaken_duplicates.py`, as the Windows build does. 63 traps for Red Alert 2 and 85 for Yuri's Revenge: online
+  (WOL), assembler, test and editor names, as on the other platforms.
+- **Data binding** (`ra2_data.py`, `ra2_aliases.py`, `yr_data.py`, `yr_aliases.py`): ELF names are read in the Mach-O
+  spelling (one underscore added), so every downstream file is the same as the Mac's.
+- **Deferred initialisers** (`yr/tools/defer_initializers.py`): each unit object's `.init_array` (and `.ctors`) is
+  renamed to the section named by `--section` less its leading underscores (`rb_init_func`, `yr_init_func`,
+  `ra2e_init`, `yre_init`), with type SHT_PROGBITS and SHF_GNU_RETAIN; the new name goes at the end of a copy of the
+  name table (clang shares it with the symbol names, so it cannot be written in place; `llvm-objcopy
+  --rename-section` keeps the INIT_ARRAY type). The glue walks `__start_<name>`..`__stop_<name>` in link order.
+  Priority-ordered `.init_array.N` sections are left to the loader with a warning (no unit uses `init_priority`).
+- **Save layouts** (`tools/original_layouts.py --target linux`): the host is the native side (`linux64`). No record
+  holds a type whose size differs between arm64 macOS and x86_64 Linux (`long double`, `va_list`, `mbstate_t`,
+  `FILE`, `jmp_buf`, pthread types), so the offsets are expected to equal the Mac's; this has not been checked against
+  a Mac build.
+- **Headers**: `prelude.hpp` accepts x86_64 Linux; `yr_prelude.h` leaves `off64_t`, `wint_t` and `mm_malloc.h` to
+  glibc; `yr_sdk.py` skips mingw's `_Interlocked*64`, `_bittest*64`, `_rotl64`/`_rotr64` (clang's builtins take a
+  `long` int64_t on Linux) and Winsock's `select`; `linux_char_traits.hpp` supplies the `char_traits<unsigned
+  short>` libc++ removed, as the Windows build does. `yr_units.py` also writes each header under the exact spelling an
+  `#include` asks for (Linux file names are case-sensitive; on the Mac and Windows this writes nothing).
+- **OS seams**: `port/src/os_linux.cpp` (clocks, thread ids, `statfs` and `/proc/self/mounts`, `sysinfo`,
+  `REG_RIP`/`REG_RBP`) and `platform/sdl/host_linux.cpp` (`/proc/self/exe`, XDG folders, fork/exec for the crash
+  report and relaunch, `xdg-open`). `original_save.cpp` finds the image with `dl_iterate_phdr`; `wsock32.cpp` sets
+  no `sin_len`; `mod_import.cpp` unpacks mods with zlib as the Mac does; the window icon comes from game.exe as on
+  Windows.
+- **One-game host** (`yr/combined/one_game.cpp`): each engine `.so` is copied into an anonymous memory file
+  (`memfd_create`) and opened with `dlopen("/proc/self/fd/<n>")`, so each start gets fresh data and nothing is written
+  to disk. The descriptor stays open: glibc also matches a loaded object by its path text, and a reused descriptor
+  number returned the ended engine. Without `memfd_create` (ENOSYS) the copy goes into a private `mkdtemp` folder with
+  `O_EXCL | O_NOFOLLOW`. An engine's `DT_FINI_ARRAY`/`DT_FINI` run when it ends. The single-binary `ra2yr-one` is not
+  offered on Linux (no ELF `ld -r` that hides names, and no `__cxa_finalize_ranges` in glibc). gdb cannot read an
+  engine loaded from a memfd; force the fallback to debug.
+
+## Not done yet
+
+- The ctests on Linux (`static`, `ra2-quick`, `ra2-main`, the campaign replays, resaves, chain, step; the YR and
+  one-game rows), and the AddressSanitizer and UBSan builds.
+- Saves and LAN games between Linux and the Mac, Windows and the original executables.
+- Rebuilding the Mac, iOS and Windows targets with these changes.
+- Packaging (no AppImage or Flatpak).
+
+## Prior art
+
+- sp00nznet/redalert2-recomp: native Linux Red Alert 2 and Yuri's Revenge by static recompilation of game.exe and
+  gamemd.exe to C (32-bit, SDL2), with Win32 calls from pcrecomp's `runtime/win32hle` (MIT). A behaviour reference.
+- Vanilla Conquer (Tiberian Dawn and Red Alert 1): a native 64-bit Linux build; `cmake/Compilers.cmake`,
+  `common/paths_posix.cpp`.
+- GeneralsX and fighter19's Zero Hour port: their own small `windows.h` instead of the mingw headers, a fallback if the
+  mingw and glibc clashes come back.
+- TheSuperHackers/GeneralsGameCode PR #3732: a 16-bit character type with its own `wcs*` functions, a fallback if
+  libc++ with a 16-bit `wchar_t` stops working.
+- OpenTS notes that 32-bit and 64-bit builds write saves and network packets at different pointer widths: the reason
+  to check saves and LAN across platforms above.
