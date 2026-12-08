@@ -3,10 +3,19 @@
 # docs/yr-port-notes.md). Built from the pinned ra2-decomp tree (vendor/ra2-decomp, with vendor/tibsun's headers)
 # through yr/tools (generated units with yr/fixups.json, the Win32/DirectX headers from the local llvm-mingw toolchain
 # rewritten for the VC6 widths), with this project's platform layer: the SDL3 host and the ra2_port seams. It uses none
-# of Red Alert 2's game code. Included by the top-level CMakeLists.txt with -DRA2_NATIVE_YR=ON (Mac and iOS).
+# of Red Alert 2's game code. Included by the top-level CMakeLists.txt with -DRA2_NATIVE_YR=ON (Mac and iOS; Windows,
+# lane Y13; x86_64 Linux, lane L8).
 # Unrecovered code and unsourced data link as traps and zero placeholders (tools/link_closure.py):
 # gen-yr/link_closure.json is the work queue.
 set(RA2_NATIVE_YR_GEN "${CMAKE_CURRENT_BINARY_DIR}/gen-yr")
+# The x86_64 Linux build (lane L8): LP64 like the Mac, so the units compile with the Mac's options and headers (the
+# rewritten Win32 headers after glibc's, -idirafter); ELF names have no leading underscore, like COFF, so the units'
+# and the glue's assembler labels take the Windows build's copies (yr_coff.py, ra2_windows_coff_sources); the link is
+# the Windows build's shape (lld, --allow-multiple-definition, no weaken_duplicates.py).
+set(ra2_yr_linux OFF)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set(ra2_yr_linux ON)
+endif()
 # llvm-mingw's headers: RA2_LLVM_MINGW (as build.sh and ra2/tools/ra2_probe.py find it), else an extracted release under
 # toolchains/.
 set(ra2_yr_mingw_first "")
@@ -71,8 +80,9 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ra2_yr_appends}
 include("${RA2_NATIVE_YR_GEN}/units.cmake")
 file(GLOB ra2_yr_glue CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/yr/glue/*.cpp")
 set(ra2_yr_headers "SHELL:-idirafter ${RA2_NATIVE_YR_GEN}/mingw")
-if(WIN32)
-  # COFF spellings of the Mach-O assembler labels in the units and the glue (cmake/windows.cmake).
+if(WIN32 OR ra2_yr_linux)
+  # COFF spellings of the Mach-O assembler labels in the units and the glue (cmake/windows.cmake); the ELF spelling is
+  # the same (lane L8: no leading underscore).
   execute_process(
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/yr/tools/yr_coff.py"
             --gen "${RA2_NATIVE_YR_GEN}" --out "${RA2_NATIVE_YR_GEN}/coff_units.cmake"
@@ -81,9 +91,14 @@ if(WIN32)
     message(FATAL_ERROR "yr_coff.py failed")
   endif()
   include("${RA2_NATIVE_YR_GEN}/coff_units.cmake")
+  if(NOT COMMAND ra2_windows_coff_sources)
+    message(FATAL_ERROR "RA2_NATIVE_YR (Linux): ra2_windows_coff_sources (cmake/windows.cmake) is not defined for this build")
+  endif()
   ra2_windows_coff_sources(ra2_yr_glue ${ra2_yr_glue})
   set(ra2_yr_glue_dir "${CMAKE_CURRENT_SOURCE_DIR}/yr/glue")   # the copies' "" includes
-  set(ra2_yr_headers "SHELL:-isystem ${RA2_NATIVE_YR_GEN}/mingw")
+  if(WIN32)
+    set(ra2_yr_headers "SHELL:-isystem ${RA2_NATIVE_YR_GEN}/mingw")
+  endif()
 endif()
 
 # The YR units: the RA2 tree's VC6 dialect options (ra2_dialect), the YR prelude, the generated
@@ -119,6 +134,16 @@ target_compile_definitions(yr_host_objs PRIVATE RA2_NATIVE_GAME=1 RA2_NATIVE_YR=
 if(WIN32)
   set(ra2_yr_obj_args --target windows "--nm=${CMAKE_NM}")
   set(ra2_yr_sys_args --target windows "--nm=${CMAKE_NM}" "--sysroot=${RA2_LLVM_MINGW}/x86_64-w64-mingw32")
+elseif(ra2_yr_linux)
+  # Lane L8: ELF objects, read in the Mach-O spelling as the Windows build's are (link_closure.py --target linux, lane
+  # L3); the system's exports are the ELF libraries the link takes (glibc, libstdc++, libgcc, zlib: found through the
+  # compiler's driver, --cxx) and the SDL3 given in --system-libs (the system's libSDL3.so unless CMakeLists.txt names
+  # another).
+  set(ra2_yr_obj_args --target linux "--nm=${CMAKE_NM}")
+  set(ra2_yr_sys_args --target linux "--nm=${CMAKE_NM}" "--cxx=${CMAKE_CXX_COMPILER}")
+  if(NOT RA2_NATIVE_CLOSURE_SYSTEM_LIBS)
+    set(RA2_NATIVE_CLOSURE_SYSTEM_LIBS "$<TARGET_FILE:SDL3::SDL3>")
+  endif()
 else()
   set(ra2_yr_obj_args "")
   set(ra2_yr_sys_args "--sdk=${CMAKE_OSX_SYSROOT}" --frameworks ${ra2_closure_frameworks})
@@ -234,6 +259,27 @@ if(WIN32)
   include("${CMAKE_CURRENT_SOURCE_DIR}/yr/combined.cmake")   # lane Y16: RA2.exe (target RA2YRNative) and the engine DLLs
   return()   # the other ctests below run the Mac build
 endif()
+if(ra2_yr_linux)
+  # The x86_64 Linux build (lane L8): the Windows build's link on ELF. lld keeps the first of repeated definitions in
+  # link order (--allow-multiple-definition, as VC6's COMDATs and the RA2 game's link), the address aliases are
+  # --defsym lines in <alias_list> (link_closure.py --target linux) read as a response file. <target> is yr-native or
+  # an engine (yr/combined.cmake: Red Alert 2's with the rebuild's list). zlib: the host's mod import
+  # (platform/sdl/mod_import.cpp).
+  function(ra2_yr_linux_link target alias_list)
+    target_link_options(${target} PRIVATE -fuse-ld=lld "LINKER:--allow-multiple-definition" "LINKER:@${alias_list}")
+    set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${alias_list}")
+    target_link_libraries(${target} PRIVATE z ${CMAKE_DL_LIBS})
+  endfunction()
+  ra2_yr_linux_link(yr-native "${RA2_NATIVE_YR_GEN}/alias_list.txt")
+  # The units' static initialisers (their .init_array, renamed yr_init_func by defer_initializers.py) run after the
+  # original data is in place, from yr_host_glue.cpp; the glue's too, as on Windows: their header constants call
+  # fastmath::atan on gamemd.exe's tables, zero before the load, and x86-64's conversion of the NaN (cvttsd2si's
+  # 0x80000000, where arm64 gives 0) is an index far outside the table.
+  add_custom_command(TARGET yr-native PRE_LINK
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/yr/tools/defer_initializers.py"
+            --inputs "${RA2_NATIVE_YR_GEN}/link_inputs.txt" --only /yr_units_objs.dir/
+    VERBATIM)
+else()
 target_link_options(yr-native PRIVATE "LINKER:-alias_list,${RA2_NATIVE_YR_GEN}/alias_list.txt")
 set_property(TARGET yr-native APPEND PROPERTY LINK_DEPENDS "${RA2_NATIVE_YR_GEN}/alias_list.txt")
 # Repeated definitions across units (explicit template instantiations in several units, as VC6's
@@ -245,6 +291,7 @@ add_custom_command(TARGET yr-native PRE_LINK
   COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/yr/tools/defer_initializers.py"
           --inputs "${RA2_NATIVE_YR_GEN}/link_inputs.txt"
   VERBATIM)
+endif()
 
 # The iOS app (lane Y7; README "yr-native on iOS"): YR.app, its own bundle id and home-screen name,
 # the same bundle shape as RA2.app (CMakeLists.txt's ra2_ios_app). The ctests below run the

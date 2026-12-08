@@ -10,6 +10,12 @@
 if(NOT RA2_NATIVE_COMBINED)
   return()
 endif()
+if(ra2_yr_linux AND RA2_NATIVE_ONE_EXECUTABLE)
+  # x86_64 Linux (lane L8): the engines are shared objects (the Mac's bundles); ra2yr-one, the iOS form, would need an
+  # ELF `ld -r` that hides each engine's names and a way to end one game's exit handlers inside one image (glibc has no
+  # __cxa_finalize_ranges).
+  message(FATAL_ERROR "RA2_NATIVE_ONE_EXECUTABLE (ra2yr-one) is not built on Linux: use the engines (ra2yr-native)")
+endif()
 
 # The Red Alert 2 game's pieces (ra2/ra2.cmake).
 set(ra2_engine_ra2_objects $<TARGET_OBJECTS:rb_units_objs> $<TARGET_OBJECTS:rb_data_objs> $<TARGET_OBJECTS:rb_glue_objs>)
@@ -17,6 +23,16 @@ set(ra2_engine_ra2_closure "${RB_GEN}/link_closure.c")
 set(ra2_engine_ra2_alias_list "${RB_GEN}/alias_list.txt")
 
 set(ra2_engine_link_options "LINKER:-exported_symbol,_ra2_engine_main")
+if(ra2_yr_linux)
+  # x86_64 Linux (lane L8): the engines are shared objects exporting only ra2_engine_main (a version script: every
+  # other name is local to its engine, so neither engine's names bind to the other's or to the host's); --no-undefined
+  # puts a name the link closure missed at the link, not at the dlopen. Their objects are position independent (the
+  # same objects link ra2-native and yr-native, where that costs nothing).
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/engine_exports.map" "{\n  global: ra2_engine_main;\n  local: *;\n};\n")
+  set(ra2_engine_link_options "LINKER:--version-script=${CMAKE_CURRENT_BINARY_DIR}/engine_exports.map" "LINKER:--no-undefined")
+  set_property(TARGET ra2_port rb_units_objs rb_data_objs rb_glue_objs yr_units_objs yr_data_obj
+               PROPERTY POSITION_INDEPENDENT_CODE ON)
+endif()
 
 # Each game's SDL host compiled as an engine (main.cpp's main becomes ra2_engine_main). The Apple
 # host services (host_apple.mm) are compiled once, outside the engines (lane Y9): ra2yr-one links
@@ -35,6 +51,9 @@ target_compile_definitions(ra2_engine_host_objs PRIVATE RA2_NATIVE_GAME=1 RA2_NA
 add_library(yr_engine_host_objs OBJECT ${ra2_engine_host_sources})
 target_link_libraries(yr_engine_host_objs PRIVATE SDL3::SDL3 ra2_port)
 target_compile_definitions(yr_engine_host_objs PRIVATE RA2_NATIVE_GAME=1 RA2_NATIVE_YR=1 RA2_NATIVE_ENGINE=1)
+if(ra2_yr_linux)
+  set_property(TARGET ra2_engine_host_objs yr_engine_host_objs PROPERTY POSITION_INDEPENDENT_CODE ON)   # lane L8: above
+endif()
 
 if(WIN32)
   # Windows (lane Y16; yr/README.md "One game on Windows"): the engines are DLLs of the same
@@ -96,15 +115,20 @@ if(WIN32)
   return()
 endif()
 
-if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")   # bundles: the Mac's (iOS loads no bundle)
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")   # bundles: the Mac's (iOS loads no bundle); shared objects on Linux (lane L8)
 # Red Alert 2: ra2-native's objects (weakened and their initialisers deferred by its PRE_LINK: built after it).
 add_library(ra2-engine MODULE $<TARGET_OBJECTS:ra2_engine_host_objs> ${ra2_engine_hostos} ${ra2_engine_ra2_objects}
             "${ra2_engine_ra2_closure}")
 set_source_files_properties("${ra2_engine_ra2_closure}" PROPERTIES COMPILE_OPTIONS "-O1")
 target_link_libraries(ra2-engine PRIVATE SDL3::SDL3 ra2_port ${ra2_host_frameworks})
 target_compile_definitions(ra2-engine PRIVATE RA2_NATIVE_GAME=1)
+if(ra2_yr_linux)
+  target_link_options(ra2-engine PRIVATE ${ra2_engine_link_options})
+  ra2_yr_linux_link(ra2-engine "${ra2_engine_ra2_alias_list}")   # yr/yr.cmake: lld, select-any, the --defsym aliases
+else()
 target_link_options(ra2-engine PRIVATE ${ra2_engine_link_options} "LINKER:-alias_list,${ra2_engine_ra2_alias_list}")
 set_property(TARGET ra2-engine APPEND PROPERTY LINK_DEPENDS "${ra2_engine_ra2_alias_list}")
+endif()
 set_target_properties(ra2-engine PROPERTIES PREFIX "" SUFFIX ".so")
 add_dependencies(ra2-engine ra2-native)
 
@@ -113,14 +137,22 @@ add_library(yr-engine MODULE $<TARGET_OBJECTS:yr_engine_host_objs> ${ra2_engine_
             $<TARGET_OBJECTS:yr_data_obj> "${RA2_NATIVE_YR_GEN}/link_closure.c")
 target_link_libraries(yr-engine PRIVATE SDL3::SDL3 ra2_port ${ra2_host_frameworks})
 target_compile_definitions(yr-engine PRIVATE RA2_NATIVE_GAME=1 RA2_NATIVE_YR=1)
+if(ra2_yr_linux)
+  target_link_options(yr-engine PRIVATE ${ra2_engine_link_options})
+  ra2_yr_linux_link(yr-engine "${RA2_NATIVE_YR_GEN}/alias_list.txt")
+else()
 target_link_options(yr-engine PRIVATE ${ra2_engine_link_options} "LINKER:-alias_list,${RA2_NATIVE_YR_GEN}/alias_list.txt")
 set_property(TARGET yr-engine APPEND PROPERTY LINK_DEPENDS "${RA2_NATIVE_YR_GEN}/alias_list.txt")
+endif()
 set_target_properties(yr-engine PROPERTIES PREFIX "" SUFFIX ".so")
 add_dependencies(yr-engine yr-native)
 
 # The thin host: the process, SDL, the window and the swap; the engines beside it.
 add_executable(ra2yr-native "${CMAKE_CURRENT_SOURCE_DIR}/yr/combined/one_game.cpp")
 target_link_libraries(ra2yr-native PRIVATE SDL3::SDL3)
+if(ra2_yr_linux)
+  target_link_libraries(ra2yr-native PRIVATE ${CMAKE_DL_LIBS})   # dlopen, dlinfo (libc itself since glibc 2.34)
+endif()
 add_dependencies(ra2yr-native ra2-engine yr-engine)
 
 # ctest one-game-toggle (lane Y5): start -> the RA2 main menu -> toggle -> the YR main menu (no
