@@ -20,10 +20,12 @@ with their NoInit constructors anyway), nor are members only one layout has
 (reported). The output is a C++ table read by port/src/original_save.cpp.
 
     python3 tools/original_layouts.py --build <native build> --out <file.cpp> [--report r.json] [-j N]
-        [--target windows --cxx <llvm-mingw x86_64-w64-mingw32-clang++>]
+        [--target windows --cxx <llvm-mingw x86_64-w64-mingw32-clang++>] [--target linux [--cxx <clang++>]]
 
 The x86_64 Windows build (lane C15) pairs the i686 layouts with its own (LLP64: long is
 4 bytes as on VC6; pointers and the pointer-width rewrites, long long there, 8).
+The Linux build (lane L6) pairs them with the host's: LP64 and the Itanium C++ ABI as on the
+Mac, so the same layouts but for long double (16 bytes on x86_64 Linux, 8 on arm64 macOS).
 
 --game yr (lane Y10): the same for Yuri's Revenge (gamemd.exe's saves): the YR units
 (build/gen-yr/units, yr/data/original_save_types.txt) with the YR build's flags; for
@@ -54,16 +56,20 @@ DIALECT = ['-std=c++17', '-fms-extensions', '-fms-compatibility', '-fdelayed-tem
 # long is 4 bytes and the pointer-width rewrites are long long; compiled by the build's own
 # llvm-mingw clang++ with its forced dialect header, as cmake/windows.cmake does).
 WIN_DIALECT = ROOT / 'platform/win/dialect_win.hpp'
+# The Linux build (lane L6): the host compiler's own target, as the build compiles the units (the Mac's flags
+# without -arch arm64, which clang refuses for an ELF target), and RA2PORT_ALLOW_HOST for prelude.hpp's arm64 check.
 TRIPLES = {'i686': ['-target', 'i686-pc-windows-msvc', '-DRA2PORT_ALLOW_HOST'], 'arm64': ['-arch', 'arm64'],
-           'win64': ['-include', str(WIN_DIALECT)]}
-NATIVE = 'arm64'          # --target windows: 'win64'
-CXX = {'i686': 'clang++', 'arm64': 'clang++', 'win64': 'clang++'}
+           'win64': ['-include', str(WIN_DIALECT)], 'linux64': ['-DRA2PORT_ALLOW_HOST']}
+NATIVE = 'arm64'          # --target windows: 'win64'; --target linux: 'linux64'
+CXX = {'i686': 'clang++', 'arm64': 'clang++', 'win64': 'clang++', 'linux64': 'clang++'}
 # Builtin sizes per target (canonical types: typedefs resolved).
 SCALAR = {'char': 1, 'signed char': 1, 'unsigned char': 1, '_Bool': 1, 'bool': 1,
           'short': 2, 'unsigned short': 2, 'wchar_t': 2, 'char16_t': 2,
           'int': 4, 'unsigned int': 4, 'float': 4, 'char32_t': 4,
           'long long': 8, 'unsigned long long': 8, 'double': 8, 'long double': 8}
-LONG = {'i686': 4, 'arm64': 8, 'win64': 4}
+LONG = {'i686': 4, 'arm64': 8, 'win64': 4, 'linux64': 8}
+# long double where it is not VC6's 8 (lane L6): x87's 80 bits in 16 bytes on x86_64 Linux, IEEE quad on aarch64 Linux.
+LONG_DOUBLE = {'linux64': 16}
 KEYWORDS = re.compile(r'\b(class|struct|union|enum)\s+')
 
 
@@ -171,6 +177,8 @@ class Flattener:
         t = ' '.join(t.split())
         if t in ('long', 'unsigned long'):
             return LONG[self.triple]
+        if t == 'long double' and self.triple in LONG_DOUBLE:
+            return LONG_DOUBLE[self.triple]
         return SCALAR.get(t)
 
     def leaves(self, node, base, prefix, out, owner='', owner_base=0):
@@ -726,9 +734,11 @@ def main():
                          'member names (tools/original_save_compare.py, lane C17)')
     ap.add_argument('-j', type=int, default=8)
     ap.add_argument('--check', action='store_true', help='exit 1 when a problem is found (the test)')
-    ap.add_argument('--target', choices=('arm64', 'windows'), default='arm64',
-                    help='the native layouts: the arm64 game (default) or the x86_64 Windows one (LLP64)')
-    ap.add_argument('--cxx', help='the native compiler (--target windows: the build\'s x86_64-w64-mingw32-clang++)')
+    ap.add_argument('--target', choices=('arm64', 'windows', 'linux'), default='arm64',
+                    help='the native layouts: the arm64 game (default), the x86_64 Windows one (LLP64) or the Linux '
+                         'host\'s (LP64, lane L6)')
+    ap.add_argument('--cxx', help='the native compiler (--target windows: the build\'s x86_64-w64-mingw32-clang++; '
+                                  '--target linux: the build\'s clang++, default clang++)')
     ap.add_argument('--game', choices=('ra2', 'yr'), default='ra2',
                     help='the game: Red Alert 2 (default) or Yuri\'s Revenge (the YR units of a -DRA2_NATIVE_YR=ON build)')
     args = ap.parse_args()
@@ -741,6 +751,10 @@ def main():
         if not args.cxx:
             ap.error('--target windows needs --cxx (the build\'s llvm-mingw clang++)')
         CXX['win64'] = args.cxx
+    if args.target == 'linux':
+        NATIVE = 'linux64'
+        if args.cxx:
+            CXX['linux64'] = args.cxx
     build = args.build.resolve()
     gen = build / ('gen-yr' if GAME == 'yr' else 'gen')
     cache = gen / 'original_layouts'
@@ -823,7 +837,7 @@ def main():
                      'vtable pointers without an original vtable': sorted(MISSING_VTABLES)}
     lines = ['// generated by tools/original_layouts.py from data/original_save_types.txt: do not edit.',
              '// i686 (VC6) to %s field maps of the types read from the original game\'s saves (lane C6).'
-             % ('arm64' if NATIVE == 'arm64' else 'x86_64 Windows'),
+             % {'arm64': 'arm64', 'win64': 'x86_64 Windows', 'linux64': 'Linux (LP64)'}[NATIVE],
              '#include "%s"' % (ROOT / 'port/include/ra2port/original_layouts.hpp'), '',
              'extern "C" const OriginalLayoutOp ra2port_original_ops[] = {']
     first = 0
