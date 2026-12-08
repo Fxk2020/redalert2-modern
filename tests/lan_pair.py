@@ -44,8 +44,32 @@ import wine as winehost
 
 # The pair's own network (RA2_NATIVE_IPX_PORT, port/src/wsock32.cpp): a first UDP port of
 # its own, so games other lanes' pairs host on this machine (on 26300 or their own ports) are
-# neither seen nor joined.
-IPX_PORT = str(random.SystemRandom().randrange(27000, 60000, 8))
+# neither seen nor joined. RA2_LAN_PAIR_PORT names a fixed one instead: a range a host firewall
+# lets through (see local_broadcast_arrives).
+IPX_PORT = os.environ.get('RA2_LAN_PAIR_PORT') or str(random.SystemRandom().randrange(27000, 60000, 8))
+
+
+def local_broadcast_arrives(port):
+    """whether a UDP broadcast sent on this machine reaches a socket on this machine at port, as
+    the pair's lobby broadcasts must (the port's IPX over UDP, port/src/wsock32.cpp: both sockets
+    on INADDR_ANY with SO_BROADCAST). A host firewall that drops incoming UDP by default (ufw's
+    DROP input policy, on by default on CachyOS) drops the looped-back broadcast, which arrives on the
+    LAN interface rather than lo, while unicasts between the two games still pass: neither game
+    then lists the other's, and the pair stalls in the lobby for its whole timeout."""
+    import socket
+    rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        rx.bind(('0.0.0.0', port))
+        rx.settimeout(1.0)
+        tx.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        tx.sendto(b'lan-pair probe', ('255.255.255.255', port))
+        return rx.recvfrom(64)[0] == b'lan-pair probe'
+    except OSError:
+        return False
+    finally:
+        rx.close()
+        tx.close()
 
 SKIP = 77
 BAD = re.compile(r'unrecovered|\btrap\b|signal \d+|SIG(SEGV|BUS|ILL|ABRT|FPE)|crash:|\babort\b', re.I)
@@ -428,6 +452,11 @@ def main():
     # One LAN pair on this machine at a time (C16): two pairs from two worktrees see each other's
     # games in the lobby (Bravo joins the first game listed) and neither starts.
     lock = pair_lock()
+    if not local_broadcast_arrives(int(IPX_PORT)):
+        # Not the game's fault, and nothing a test can change: say so instead of a 500 s lobby stall.
+        print('lan-pair: a UDP broadcast to port %s did not reach this machine (a firewall dropping incoming '
+              'UDP? ufw: allow that range, %s:%d/udp, and set RA2_LAN_PAIR_PORT to its first port); skipped' % (IPX_PORT, IPX_PORT, int(IPX_PORT) + 7))
+        return SKIP
 
     # The one-player reference: the same edge holds in a skirmish.
     solo = Instance('Solo', a.binary, work, a.data_dir, a.game_exe, skirmish_script(), skirmish=True, hd=a.hd)
