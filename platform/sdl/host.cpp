@@ -821,6 +821,12 @@ void size_window_to_desktop()
 {
     if (!window || !widescreen_on()) return;
     if (getenv("RA2_NATIVE_WINDOW_SIZE") || getenv("RA2_NATIVE_WINDOW_ZOOM")) return;
+    // Not for a scripted run: its clicks are game pixels recorded against a known picture, and a window
+    // as large as the desktop moves the menus and the mode out from under them (wormeyman's #4: on a
+    // 2560x1412 desktop the app window became 2560x1412, the mode widened to 1392x768 and the menus
+    // moved 184 px, so lan_pair and menu-movie missed). A --run-to run is excluded by widescreen_on
+    // already; this covers --app with an input script.
+    if (getenv("RA2_NATIVE_INPUT_SCRIPT")) return;
     SDL_DisplayID display = SDL_GetDisplayForWindow(window);
     SDL_Rect usable;
     if (!display || !SDL_GetDisplayUsableBounds(display, &usable)) return;
