@@ -63,3 +63,23 @@ The plan was cut short so the remaining work could be split across parallel agen
   finds no display or audio.
 - gdb cannot read an engine loaded from a memfd (its path is `/proc/self/fd/N`, read in gdb's own process): preload
   a `memfd_create` that fails with ENOSYS and one_game.cpp copies the engine to a file under TMPDIR instead.
+
+## Prior art (checked 2026-12-07)
+
+
+- sp00nznet/redalert2-recomp (https://github.com/sp00nznet/redalert2-recomp): native Linux RA2 and YR today.
+  Static recompilation of game.exe 1.006 and gamemd.exe 1.001 to C, 32-bit (-m32, SDL2 i386), Win32 calls from
+  pcrecomp's runtime/win32hle (MIT). Linux installer v0.1.4. Use it as a behaviour reference.
+- pcrecomp runtime/win32hle (https://github.com/sp00nznet/pcrecomp/tree/main/runtime/win32hle), MIT: ddraw.c,
+  dsound.c, hle_path.c (drive letters, case-insensitive paths), kernel32_ext.c (.ini), wsock32.c (IPX over UDP).
+  Not drop-in: its shims read arguments from the translated program's stack.
+- Vanilla Conquer (TD and RA1), native Linux, 64-bit: cmake/Compilers.cmake uses -fno-lifetime-dse and
+  -fsigned-char (GCC only; we build with clang, as the Mac does). Also common/paths_posix.cpp, file_posix.cpp.
+- GeneralsX and fighter19's Zero Hour ports: their own small windows.h (CompatLib) instead of the mingw headers.
+  This is a fallback if the mingw and glibc clashes keep coming back.
+- TheSuperHackers/GeneralsGameCode PR #3732: a 16-bit char type plus our own wcs* functions. Fallback if libc++
+  with 16-bit wchar_t fails.
+- OpenTS: 32-bit and 64-bit builds write saves and network packets at different pointer widths. Check save and LAN
+  compatibility with the Mac and Windows builds.
+- Nobody else defers static initialisers until exe data is loaded, or matches symbol names across Mach-O, COFF
+  and ELF.
