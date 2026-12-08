@@ -30,8 +30,8 @@
 //
 // x86_64 Linux (lane L8): the engines are shared objects (ra2-engine.so, yr-engine.so) beside
 // ra2yr-native, each exporting only ra2_engine_main (a version script), linked against the one
-// system libSDL3.so all three share. Each start dlopens a fresh copy (copied to $TMPDIR and
-// unlinked once mapped: glibc's loader, as dyld, maps a file once per process); an ended engine's
+// system libSDL3.so all three share. Each start dlopens a fresh copy (in an anonymous memory
+// file, memfd_create: glibc's loader, as dyld, maps a file once per process); an ended engine's
 // exit handlers run through its DT_FINI_ARRAY (what dlclose would run: crtbegin's
 // __do_global_dtors_aux, which calls __cxa_finalize with the engine's own __dso_handle: its atexit
 // table and static destructors), and its image stays mapped, never called again. ra2yr-one (the
@@ -52,6 +52,7 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <link.h>
+#include <sys/mman.h>
 #else
 #if !RA2_NATIVE_ONE_EXECUTABLE
 #include <copyfile.h>
@@ -276,18 +277,11 @@ void finalize_engine(Engine const &e)
     ((DllEntry)(void *)(base + rva))((HINSTANCE)e.handle, DLL_PROCESS_DETACH, nullptr);
 }
 #elif defined(__linux__)
-// A copy of the engine's shared object: plain reads and writes (no copyfile here), its mode kept.
-bool copy_engine(std::string const &from, const char *to)
+// The engine's shared object copied into <out> (an open, empty file): plain reads and writes.
+bool copy_engine(std::string const &from, int out)
 {
     int in = open(from.c_str(), O_RDONLY | O_CLOEXEC);
     if (in < 0) return false;
-    struct stat st = {};
-    fstat(in, &st);
-    int out = open(to, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, (st.st_mode & 0777) | 0500);
-    if (out < 0) {
-        close(in);
-        return false;
-    }
     std::vector<char> buf(1 << 20);
     bool ok = true;
     for (;;) {
@@ -305,28 +299,62 @@ bool copy_engine(std::string const &from, const char *to)
         }
         if (!ok) break;
     }
+    int saved = errno;
     close(in);
-    if (close(out) != 0) ok = false;
-    if (!ok) unlink(to);
+    errno = saved;
     return ok;
 }
 
 // A fresh image of the engine: glibc's loader maps a file once per process (by its device and
-// inode), so each start copies it. RTLD_LOCAL: the two engines never see each other's names.
+// inode), so each start copies it, into an anonymous memory file (memfd_create): nothing on disk,
+// no name another user could plant a link at or swap between the copy and the load. Its fd stays
+// open for the process's life (the image stays mapped too, finalize_engine): the loader also knows
+// a loaded object by the name it was opened with, so a later start given a reused
+// /proc/self/fd/<n> would get the ended engine's handle back instead of a fresh image. Only where
+// the kernel has no memfd_create (ENOSYS): a private 0700 folder from mkdtemp, the copy made
+// there with O_EXCL | O_NOFOLLOW, both removed once loaded. RTLD_LOCAL: the two engines never see
+// each other's names.
 bool load_engine(std::string const &dir, int game, int serial, Engine &out)
 {
+    (void)serial;
     std::string engine = dir + "/" + (game == RA2_ENGINE_YR ? "yr-engine.so" : "ra2-engine.so");
-    const char *tmpdir = getenv("TMPDIR");
-    char copy[1024];
-    snprintf(copy, sizeof copy, "%s/ra2yr-%d-%d-%s.so", tmpdir && *tmpdir ? tmpdir : "/tmp", (int)getpid(), serial, game_key(game));
-    if (!copy_engine(engine, copy)) {
-        fprintf(stderr, "one-game: cannot copy %s: %s\n", engine.c_str(), strerror(errno));
+    std::string name = std::string("ra2yr-") + game_key(game);
+    std::string path, private_dir;
+    int fd = memfd_create(name.c_str(), MFD_CLOEXEC);
+    if (fd < 0 && errno == ENOSYS) {
+        const char *tmpdir = getenv("TMPDIR");
+        std::string tmpl = std::string(tmpdir && *tmpdir == '/' ? tmpdir : "/tmp") + "/ra2yr-XXXXXX";
+        std::vector<char> folder(tmpl.begin(), tmpl.end());
+        folder.push_back(0);
+        if (mkdtemp(folder.data())) {   // mode 0700
+            private_dir = folder.data();
+            path = private_dir + "/" + name + ".so";
+            fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0700);
+        }
+    }
+    if (fd < 0) {
+        fprintf(stderr, "one-game: no file for a copy of %s: %s\n", engine.c_str(), strerror(errno));
+        if (!private_dir.empty()) rmdir(private_dir.c_str());
         return false;
     }
-    void *handle = dlopen(copy, RTLD_NOW | RTLD_LOCAL);
-    unlink(copy);
+    bool copied = copy_engine(engine, fd);
+    int copy_error = errno;
+    if (private_dir.empty()) path = "/proc/self/fd/" + std::to_string(fd);
+    else if (close(fd) != 0 && copied) copied = false, copy_error = errno;
+    void *handle = copied ? dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL) : nullptr;
+    const char *load_error = copied && !handle ? dlerror() : nullptr;
+    if (!private_dir.empty()) {
+        unlink(path.c_str());
+        rmdir(private_dir.c_str());
+    } else if (!handle) {
+        close(fd);
+    }
+    if (!copied) {
+        fprintf(stderr, "one-game: cannot copy %s: %s\n", engine.c_str(), strerror(copy_error));
+        return false;
+    }
     if (!handle) {
-        fprintf(stderr, "one-game: %s: %s\n", engine.c_str(), dlerror());
+        fprintf(stderr, "one-game: %s: %s\n", engine.c_str(), load_error ? load_error : "dlopen failed");
         return false;
     }
     auto entry = (ra2_engine_main_fn)dlsym(handle, "ra2_engine_main");
