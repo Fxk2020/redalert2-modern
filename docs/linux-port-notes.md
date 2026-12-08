@@ -4,8 +4,9 @@
 
 Status (2026-12-08): `./build.sh linux` (Red Alert 2) and `./build.sh linux-one` (both games behind the one-game host)
 build and link on x86_64 Linux, and both reach their main menus with the Steam game files. On a CachyOS desktop the `static`
-and `ra2-quick` checks run: 16 of 20 pass, the two routes that need the install's own saves skip (Steam's copy has
-none), and two picture checks fail (`ra2-native-resolution` and `ra2-native-pause-screen`, below). Saves: a skirmish
+and `ra2-quick` checks run: 18 of 21 pass, the two routes that need the install's own saves skip (Steam's copy has
+none), and one picture check fails (`ra2-native-pause-screen`, below). Of the 28 `ra2-main` checks 23 pass, the three
+touch-crossing ones skip, and `ra2-main-menu-movie` and `ra2-main-lan-pair` fail (below). Saves: a skirmish
 saved on Linux in the original's format loads back on Linux (`ra2-native-save`, `ra2-native-combatsave`); loading the
 original game's own saves (`ra2-native-resave`, `ra2-native-original`) was skipped, and no save has gone between Linux
 and the Mac or Windows in either direction. No game has been played to the end. The Mac and Windows paths are meant to be unchanged: the
@@ -106,11 +107,12 @@ the install they were written against. Steam's RA2.INI says 640x480, so on Linux
 
 ## Not done yet
 
-- The other ctests on Linux (`ra2-main`, the campaign replays, resaves, chain, step; the YR and one-game rows), and
-  the AddressSanitizer and UBSan builds.
-- `ra2-native-resolution` on a HiDPI desktop: at 2x scale the window dumps are 2880x1800 for a
-  1440x900 window, and the check's margin test (`tests/resolution_change.py`, which takes the dump's size as the
-  game's) counts the menu itself as leftovers. aquasock reports it passing at 1x.
+- The other ctests on Linux (the campaign replays, resaves, chain, step; the YR and one-game rows), and the
+  AddressSanitizer and UBSan builds.
+- `ra2-main-menu-movie`: its RA2.INI now goes to the XDG data folder (lane L11) and the run reads its 896x634, but
+  in `--app` mode the window is sized to the desktop (bb264ec), widescreen widens the mode to 1112x634, and the
+  route's clicks (at 896x634) miss, so the script stalls until the time limit.
+- `ra2-main-lan-pair`: neither game reaches the network game (being looked at with aquasock).
 - `ra2-native-pause-screen`: the Allied backdrop is lit in 87% of its tiles where the check wants 90% (93.6% on the
   Mac). The pictures look right; the side the skirmish gives the player may differ with the Steam INI.
 - Saves between Linux and the Mac, Windows and the original executables, in both directions (only Linux to Linux is
