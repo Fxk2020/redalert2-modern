@@ -5,8 +5,10 @@
 Status (2026-12-08): `./build.sh linux` (Red Alert 2) and `./build.sh linux-one` (both games behind the one-game host)
 build and link on x86_64 Linux, and both reach their main menus with the Steam game files. On a CachyOS desktop the `static`
 and `ra2-quick` checks run: 16 of 20 pass, the two routes that need the install's own saves skip (Steam's copy has
-none), and two picture checks fail (`ra2-native-resolution` and `ra2-native-pause-screen`, below). No game has been
-played to the end. The Mac and Windows paths are meant to be unchanged: the
+none), and two picture checks fail (`ra2-native-resolution` and `ra2-native-pause-screen`, below). Saves: a skirmish
+saved on Linux in the original's format loads back on Linux (`ra2-native-save`, `ra2-native-combatsave`); loading the
+original game's own saves (`ra2-native-resave`, `ra2-native-original`) was skipped, and no save has gone between Linux
+and the Mac or Windows in either direction. No game has been played to the end. The Mac and Windows paths are meant to be unchanged: the
 link and data tools' Mac and Windows outputs were compared byte for byte before and after, but the Mac and Windows
 targets have not been rebuilt with these changes.
 
@@ -111,7 +113,8 @@ the install they were written against. Steam's RA2.INI says 640x480, so on Linux
   game's) counts the menu itself as leftovers. aquasock reports it passing at 1x.
 - `ra2-native-pause-screen`: the Allied backdrop is lit in 87% of its tiles where the check wants 90% (93.6% on the
   Mac). The pictures look right; the side the skirmish gives the player may differ with the Steam INI.
-- Saves and LAN games between Linux and the Mac, Windows and the original executables.
+- Saves between Linux and the Mac, Windows and the original executables, in both directions (only Linux to Linux is
+  checked), and LAN games between them.
 - Rebuilding the Mac, iOS and Windows targets with these changes.
 - Packaging (no AppImage or Flatpak).
 

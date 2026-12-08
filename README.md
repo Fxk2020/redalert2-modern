@@ -55,6 +55,11 @@ On a Mac with Apple silicon:
 | `./build.sh all` | mac, mac-one, ios simulator, windows, yr-windows and windows-one in turn |
 | `packaging/make_release.sh` | `dist/`: the binary release (Mac zip, Windows zip, unsigned iOS .ipa, notes, SHA-256 sums; players: `docs/PLAYING.md`) |
 
+**Linux (x86_64) is new and less proven.** It is built from source with clang, libc++ and lld. Its automated checks
+reach the menus, play skirmishes, and save a skirmish and load it back on Linux. Saves have **not** been exchanged
+with the Mac or Windows builds in either direction, and the campaign, LAN and the Enhancements page have not been
+exercised on Linux (`docs/linux-port-notes.md`).
+
 Prerequisites (the script downloads and installs nothing):
 
 - Xcode (for iOS; the command line tools are enough for the Mac), CMake 3.24 or later, Ninja and Python 3
