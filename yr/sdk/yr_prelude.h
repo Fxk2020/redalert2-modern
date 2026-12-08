@@ -43,6 +43,10 @@ typedef long long off64_t;
 #undef _WIN32
 #include <mm_malloc.h>
 #pragma pop_macro("_WIN32")
+// glibc's <malloc.h> comes before mingw's (-idirafter), so comip.h's _malloca/_freea are not defined: a stack
+// allocation as mingw's for its small sizes (lane L1).
+#define _malloca(size) __builtin_alloca(size)
+#define _freea(p) ((void)(p))
 #endif
 #ifndef __MINGW32__
 typedef int _off_t;   // (Windows: the toolchain's own, a 32-bit long)
