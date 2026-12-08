@@ -30,7 +30,20 @@ typedef size_t rsize_t;
 #define _OFF_T_DEFINED
 #define _OFF64_T_DEFINED
 typedef long long _off64_t;
+#ifndef __off64_t_defined   // (Linux: glibc's own, a long, from <sys/types.h> above)
 typedef long long off64_t;
+#endif
+#if defined(__linux__)
+// The x86_64 Linux build (lane L2): wint_t is glibc's, from <wchar.h> (mingw's corecrt_wconio.h names it; the
+// macOS SDK's <sys/types.h> brings it), and clang's <mm_malloc.h>, which the Win32 headers reach through
+// <intrin.h>, takes the POSIX branch: under _WIN32 it calls _aligned_malloc, which glibc does not have.
+#include <wchar.h>
+#include <wctype.h>
+#pragma push_macro("_WIN32")
+#undef _WIN32
+#include <mm_malloc.h>
+#pragma pop_macro("_WIN32")
+#endif
 #ifndef __MINGW32__
 typedef int _off_t;   // (Windows: the toolchain's own, a 32-bit long)
 #endif

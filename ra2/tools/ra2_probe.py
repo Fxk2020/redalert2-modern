@@ -32,11 +32,14 @@ def flags(gen, windows=False, linux=False):
     if linux:
         # The x86_64 Linux build (lane L2): LP64 as the Mac, so the Mac's flags, the same rewritten Win32 headers
         # (long -> RA2_LONG, after the host's C library: -idirafter, glibc's headers win) and the host's own target
-        # (clang's default triple, x86_64-pc-linux-gnu; its default C++ library, libstdc++) instead of -arch arm64.
-        # RA2PORT_ALLOW_HOST: prelude.hpp's arm64 check passes, as platform/win/dialect_win.hpp lets the Windows build's.
-        out = ['-DRA2PORT_ALLOW_HOST=1'] + flags(gen)
+        # (clang's default triple, x86_64-pc-linux-gnu) instead of -arch arm64.
+        out = flags(gen)
         i = out.index('-arch')
         del out[i:i + 2]
+        # libc++, as on the Mac and Windows (the distribution's libc++ package): libstdc++ specialises its traits for
+        # wchar_t and unsigned short both (cstddef, type_traits, ...), one type here (-fno-wchar, prelude.hpp), and
+        # names char16_t, which clang's MS mode does not have below -fms-compatibility-version=19.
+        out.append('-stdlib=libc++')
         # A function that falls off its end returns what eax held, as on the Mac (Apple clang's default
         # -fno-strict-return; the Windows build's lane P19): the host's clang would trap there.
         out.append('-fno-strict-return')
