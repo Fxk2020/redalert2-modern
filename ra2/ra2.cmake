@@ -47,7 +47,7 @@ elseif(WIN32)
 elseif(RA2_LINUX)
   # The x86_64 Linux build (lane L1; cmake/linux.cmake): ELF objects, named as COFF's (no leading underscore) and read
   # in the Mach-O spelling by the link tools as on Windows (RB_TARGET=linux for the rebuild's own); the units with the
-  # Mac's LP64 flags; the libraries the compiler's driver links, the installed libSDL3.so and zlib as system exports.
+  # Mac's LP64 flags; the libraries the compiler's driver links, zlib and SDL3 as system exports (link_closure.py).
   set(RB_IOS OFF)
   set(RB_SDL3 SDL3::SDL3)
   set(rb_closure_sys --target linux "--nm=${CMAKE_NM}" "--cxx=${CMAKE_CXX_COMPILER}" --system-libs ${RA2_LINUX_SYSTEM_LIBS})

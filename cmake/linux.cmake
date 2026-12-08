@@ -45,15 +45,12 @@ function(ra2_linux_elf_sources out_var)
   set(${out_var} "${compiled}" PARENT_SCOPE)
 endfunction()
 
-# The libraries whose exports link_closure.py counts as system besides the C and C++ runtimes: the installed SDL3's
-# shared library (SDL3::SDL3 is an interface target over it; a source build, RA2_SDL_SOURCE, links SDL statically, as
-# the iOS build does) and zlib (the host's mod import; the Mac's -lz).
+# The library whose exports link_closure.py counts as system besides those the compiler's driver links (glibc,
+# libstdc++, libgcc_s) and zlib, which it finds itself: SDL3 (SDL3::SDL3 is an alias of the installed libSDL3.so, or of
+# the static library a source build, RA2_SDL_SOURCE, makes, as the iOS build links it).
+set(RA2_LINUX_SYSTEM_LIBS "$<TARGET_FILE:SDL3::SDL3>")
+# zlib: the host's mod import (the Mac's -lz).
 find_package(ZLIB REQUIRED)
-if(RA2_SDL_SOURCE)
-  set(RA2_LINUX_SYSTEM_LIBS "$<TARGET_FILE:SDL3-static>" "$<TARGET_FILE:ZLIB::ZLIB>")
-else()
-  set(RA2_LINUX_SYSTEM_LIBS "$<TARGET_FILE:SDL3::SDL3-shared>" "$<TARGET_FILE:ZLIB::ZLIB>")
-endif()
 
 # The game's link. lld (-fuse-ld=lld) reads the alias list as a response file (link_closure.py --target linux writes
 # one --defsym=<alias>=<target> per line; ld64 takes -alias_list, COFF -alternatename). The exact build's units may

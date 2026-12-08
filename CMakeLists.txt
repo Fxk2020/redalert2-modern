@@ -174,7 +174,7 @@ if(RA2_NATIVE_YR)
     set(RA2_NATIVE_CLOSURE_SYSTEM_LIBS "$<TARGET_FILE:SDL3-static>")
   elseif(RA2_LINUX)
     # Lane L1 (not wired for Yuri's Revenge yet: yr/yr.cmake has no Linux branch): no frameworks; the installed
-    # libSDL3.so and zlib (cmake/linux.cmake).
+    # libSDL3.so (cmake/linux.cmake).
     set(ra2_closure_frameworks "")
     set(RA2_NATIVE_CLOSURE_SYSTEM_LIBS ${RA2_LINUX_SYSTEM_LIBS})
   else()
