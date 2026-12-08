@@ -9,6 +9,7 @@
 #   ./build.sh windows                Red Alert 2 for Windows (x86_64):          build/windows/RA2Native.exe
 #   ./build.sh yr-windows             Yuri's Revenge for Windows (x86_64):       build/windows/YRNative.exe
 #   ./build.sh windows-one            both games for Windows:                    build/windows-one/RA2/RA2.exe
+#   ./build.sh linux                  Red Alert 2 for Linux (x86_64):            build/linux/ra2-native
 #   ./build.sh all                    mac, mac-one, ios simulator, windows, yr-windows and windows-one in turn
 #
 # Each configures its own build folder (Release), builds the game, packages it and prints the result's path.
@@ -26,6 +27,10 @@
 # RA2_LLVM_MINGW=<folder>, or extracted under toolchains/; the SDL 3.4.2 source: RA2_SDL_SOURCE=<folder>,
 # or toolchains/SDL3-3.4.2.tar.gz (SHA-256 checked) or an extracted toolchains/SDL3-3.4.2/ (the Mac builds: RA2_MAC_MIN,
 # default 13.0, the minimum macOS; RA2_MAC_SDL=system for Homebrew's SDL3 instead, brew install sdl3).
+#
+# The Linux target (lane L1) builds on x86_64 Linux: clang, lld, CMake 3.24+, Ninja, Python 3 and the distribution's
+# SDL3 (with its CMake package) installed, and llvm-mingw's Linux release (llvm-mingw-20261020-ucrt-ubuntu-22.04-x86_64)
+# extracted as above for its Win32 headers.
 set -euo pipefail
 root=$(cd "$(dirname "$0")" && pwd)
 cd "$root"
@@ -58,6 +63,7 @@ common_checks() {   # [windows]: the Windows targets, which also build on a Wind
 llvm_mingw() {
   local d="${RA2_LLVM_MINGW:-}" release="$LLVM_MINGW_RELEASE"
   windows_host && release=llvm-mingw-20261020-ucrt-x86_64
+  [[ "$(uname -s)" == Linux ]] && release=llvm-mingw-20261020-ucrt-ubuntu-22.04-x86_64
   if [[ -z "$d" ]]; then
     d=$(ls -d toolchains/llvm-mingw-*/"$release" toolchains/"$release" 2>/dev/null | head -1 || true)
   fi
@@ -210,6 +216,22 @@ build_windows_one() {
   echo "Built: $pkg (RA2.exe, ra2-engine.dll, yr-engine.dll, SDL3.dll, licenses/: copy the folder to the Windows PC)"
 }
 
+# The x86_64 Linux build (lane L1; cmake/linux.cmake): clang with lld, the installed SDL3, the console executable
+# ra2-native (no package yet).
+build_linux() {
+  [[ "$(uname -s)" == Linux ]] || die "the linux target builds on Linux"
+  need cmake "install CMake 3.24 or later"
+  need ninja "install Ninja and put it on PATH"
+  need python3 "install Python 3"
+  need clang "install clang"
+  need ld.lld "install lld"
+  local mingw; mingw=$(llvm_mingw)
+  local b="${RA2_BUILD_DIR:-build/linux}"
+  RA2_LLVM_MINGW="$mingw" cmake -S . -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=Release -DRA2_LLVM_MINGW="$mingw" "$@"
+  RA2_LLVM_MINGW="$mingw" cmake --build "$b" --target ra2-native
+  echo "Built: $b/ra2-native"
+}
+
 what="${1:-}"
 if [[ $# -gt 0 ]]; then shift; fi
 case "$what" in
@@ -218,7 +240,8 @@ case "$what" in
   windows) build_windows "$@" ;;
   yr-windows) build_yr_windows "$@" ;;
   windows-one) build_windows_one "$@" ;;
+  linux) build_linux "$@" ;;
   all) build_mac; build_mac_one; build_ios simulator; build_windows; build_yr_windows; build_windows_one ;;
   ios) build_ios "$@" ;;
-  *) sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64 ;;
+  *) sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64 ;;
 esac

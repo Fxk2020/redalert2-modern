@@ -44,6 +44,15 @@ elseif(WIN32)
     set(rb_probe_target --target windows --host-headers "${RB_ROOT}/yr/data/host_c_headers.txt")
   endif()
   set(rb_layouts_target --target windows "--cxx=${CMAKE_CXX_COMPILER}")
+elseif(RA2_LINUX)
+  # The x86_64 Linux build (lane L1; cmake/linux.cmake): ELF objects, named as COFF's (no leading underscore) and read
+  # in the Mach-O spelling by the link tools as on Windows (RB_TARGET=linux for the rebuild's own); the units with the
+  # Mac's LP64 flags; the libraries the compiler's driver links, the installed libSDL3.so and zlib as system exports.
+  set(RB_IOS OFF)
+  set(RB_SDL3 SDL3::SDL3)
+  set(rb_closure_sys --target linux "--nm=${CMAKE_NM}" "--cxx=${CMAKE_CXX_COMPILER}" --system-libs ${RA2_LINUX_SYSTEM_LIBS})
+  set(rb_probe_target --target linux)
+  set(rb_layouts_target --target linux "--cxx=${CMAKE_CXX_COMPILER}")
 else()
   set(RB_IOS OFF)
   set(RB_SDL3 SDL3::SDL3)
@@ -56,7 +65,14 @@ else()
     set(rb_closure_sys --sdk= --frameworks Foundation AppKit --system-libs)
   endif()
 endif()
-set(rb_env "${CMAKE_COMMAND}" -E env "RB_TARGET=$<IF:$<BOOL:${WIN32}>,windows,apple>")
+if(WIN32)
+  set(rb_tool_target windows)
+elseif(RA2_LINUX)
+  set(rb_tool_target linux)
+else()
+  set(rb_tool_target apple)
+endif()
+set(rb_env "${CMAKE_COMMAND}" -E env "RB_TARGET=${rb_tool_target}")
 
 # The generated tree (at configure time; re-run when the pin, the fixups or a glue append change).
 set(RB_GEN "${CMAKE_CURRENT_BINARY_DIR}/gen")
@@ -88,8 +104,9 @@ file(GLOB rb_appends "${RB_DIR}/glue/*.inc")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${rb_appends} "${RB_DIR}/PIN" "${RB_DIR}/fixups.json"
   "${RB_DIR}/tools/ra2_units.py" "${RB_DIR}/tools/ra2_probe.py")
 include("${RB_GEN}/units.cmake")
-if(WIN32)
-  # COFF spellings of the units' assembler labels (yr/tools/yr_coff.py): RB_NATIVE_UNITS names the copies.
+if(WIN32 OR RA2_LINUX)
+  # COFF spellings of the units' assembler labels (yr/tools/yr_coff.py): RB_NATIVE_UNITS names the copies. ELF's
+  # spelling is the same (lane L1).
   execute_process(COMMAND "${RB_PYTHON3}" -B "${RB_ROOT}/yr/tools/yr_coff.py" --gen "${RB_GEN}" --out "${RB_GEN}/coff_units.cmake"
                   --var RB_NATIVE_UNITS RESULT_VARIABLE rb_rc)
   if(rb_rc)
@@ -104,6 +121,8 @@ endif()
 file(GLOB rb_unit_glue CONFIGURE_DEPENDS "${RB_DIR}/glue/unit/*.cpp")
 if(WIN32)
   ra2_windows_coff_sources(rb_unit_glue ${rb_unit_glue})
+elseif(RA2_LINUX)
+  ra2_linux_elf_sources(rb_unit_glue ${rb_unit_glue})
 endif()
 add_library(rb_units_objs OBJECT ${RB_NATIVE_UNITS} ${rb_unit_glue})
 set_target_properties(rb_units_objs PROPERTIES CXX_STANDARD 17)
@@ -117,6 +136,8 @@ file(GLOB rb_glue_sources CONFIGURE_DEPENDS "${RB_DIR}/glue/*.cpp")
 list(APPEND rb_glue_sources "${RB_ROOT}/yr/glue/yr_crt.cpp")
 if(WIN32)
   ra2_windows_coff_sources(rb_glue_sources ${rb_glue_sources})
+elseif(RA2_LINUX)
+  ra2_linux_elf_sources(rb_glue_sources ${rb_glue_sources})
 endif()
 add_library(rb_glue_objs OBJECT ${rb_glue_sources})
 set_target_properties(rb_glue_objs PROPERTIES CXX_STANDARD 17)
@@ -145,6 +166,8 @@ add_custom_command(
 set(rb_data_sources "${RB_GEN}/rb_bss_globals.cpp" "${RB_GEN}/rb_original_data.cpp" "${RB_GEN}/rb_original_layouts.cpp")
 if(WIN32)
   ra2_windows_coff_sources(rb_data_sources ${rb_data_sources})   # their __asm__ names in the COFF spelling
+elseif(RA2_LINUX)
+  ra2_linux_elf_sources(rb_data_sources ${rb_data_sources})      # ELF's is the same
 endif()
 add_library(rb_data_objs OBJECT ${rb_data_sources})
 set_target_properties(rb_data_objs PROPERTIES CXX_STANDARD 17)
@@ -262,14 +285,25 @@ elseif(RB_IOS)
   add_dependencies(ra2-native ra2-ios-icons)
   add_custom_command(TARGET ra2-native POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy ${rb_icon_files} "$<TARGET_BUNDLE_DIR:ra2-native>" VERBATIM)
+elseif(RA2_LINUX)
+  # Lane L1: lld with the address aliases as --defsym lines (alias_list.txt) and repeated definitions kept first in link
+  # order, as on Windows (cmake/linux.cmake), so no weaken_duplicates.py; defer_initializers.py moves the units'
+  # initialisers out of .init_array into rb_init_func (its ELF name for __rb_init_func), run by glue/rb_host_glue.cpp
+  # after the game.exe load.
+  target_link_libraries(ra2-native PRIVATE SDL3::SDL3 ra2_port)
+  ra2_linux_game_link(ra2-native "${RB_GEN}/alias_list.txt")
 else()
   target_link_libraries(ra2-native PRIVATE SDL3::SDL3 ra2_port z "-framework Foundation" "-framework AppKit")
   target_link_options(ra2-native PRIVATE "LINKER:-alias_list,${RB_GEN}/alias_list.txt" "LINKER:-rpath,/opt/homebrew/lib")
 endif()
 set_property(TARGET ra2-native APPEND PROPERTY LINK_DEPENDS "${RB_GEN}/alias_list.txt")
+if(NOT RA2_LINUX)   # Linux: lld --allow-multiple-definition instead (lane L1)
+  add_custom_command(TARGET ra2-native PRE_LINK
+    COMMAND "${RB_PYTHON3}" -B "${RB_ROOT}/tools/weaken_duplicates.py" --inputs "${RB_GEN}/link_order.txt"
+            --report "${RB_GEN}/duplicates.json"
+    VERBATIM)
+endif()
 add_custom_command(TARGET ra2-native PRE_LINK
-  COMMAND "${RB_PYTHON3}" -B "${RB_ROOT}/tools/weaken_duplicates.py" --inputs "${RB_GEN}/link_order.txt"
-          --report "${RB_GEN}/duplicates.json"
   COMMAND "${RB_PYTHON3}" -B "${RB_ROOT}/yr/tools/defer_initializers.py" --inputs "${RB_GEN}/link_order.txt"
           --section __rb_init_func --only /rb_units_objs.dir/
   VERBATIM)

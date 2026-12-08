@@ -3,9 +3,21 @@
 # (vendored at vendor/ra2-rebuild, commit in its PIN) on an SDL3 platform layer. See README.md.
 #
 #   ./build.sh mac | ios simulator | ios device       (the usual way: configures, builds and packages)
+#   ./build.sh linux                                   (lane L1: Red Alert 2 for x86_64 Linux, build/linux/ra2-native)
 #   cmake -S . -B build/mac -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/mac
 #   ctest --test-dir build/mac -L ra2-quick             (the played checks need RA2_DATA_DIR: the user's game)
 cmake_minimum_required(VERSION 3.24)
+# Lane L1: the native Linux build compiles the units in clang's VC6 dialect (-fms-extensions, -fwritable-strings ...),
+# which GCC, the usual cc there, lacks: clang and clang++ unless CC / CXX, CMAKE_<LANG>_COMPILER or a toolchain file
+# (the Windows cross build's) name others. Before project(), which picks the compilers.
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_TOOLCHAIN_FILE AND NOT DEFINED ENV{CMAKE_TOOLCHAIN_FILE})
+  if(NOT DEFINED CMAKE_C_COMPILER AND NOT DEFINED ENV{CC})
+    set(CMAKE_C_COMPILER clang)
+  endif()
+  if(NOT DEFINED CMAKE_CXX_COMPILER AND NOT DEFINED ENV{CXX})
+    set(CMAKE_CXX_COMPILER clang++)
+  endif()
+endif()
 project(redalert2_modern VERSION 0.1.5 LANGUAGES C CXX ASM)
 if(APPLE)
   # The host's Apple services (platform/sdl/host_apple.mm). Before SDL's directory, so it sees the language.
@@ -20,9 +32,16 @@ if(APPLE AND NOT CMAKE_OSX_ARCHITECTURES)
   set(CMAKE_OSX_ARCHITECTURES arm64)
 endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+# Lane L1: the native x86_64 Linux build (cmake/linux.cmake).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set(RA2_LINUX ON)
+else()
+  set(RA2_LINUX OFF)
+endif()
 
 # SDL3: built statically from a source folder (required for iOS: no dylib may ship in an iOS app), else the
-# installed package (Homebrew's dylib on the Mac, bundled into the app by packaging/make_app.sh).
+# installed package (Homebrew's dylib on the Mac, bundled into the app by packaging/make_app.sh; the distribution's
+# libSDL3.so on Linux, lane L1).
 # The Mac release build (build.sh mac / mac-one, lane P98) also builds SDL from source, with the same deployment target
 # as the game (CMAKE_OSX_DEPLOYMENT_TARGET), so the app runs on Macs older than the one it was built on.
 set(RA2_SDL_SOURCE "" CACHE PATH "SDL 3.4.2 source folder to build (iOS and Windows; the Mac release build)")
@@ -78,6 +97,10 @@ if(WIN32)
   # The x86_64 Windows build (cmake/llvm-mingw-x86_64.cmake): the port's Windows layer (platform/win).
   include(cmake/windows.cmake)
   ra2_windows_port()
+elseif(RA2_LINUX)
+  # The x86_64 Linux build (lane L1): the port's own os_linux.cpp (port/src, with the other sources) is its
+  # operating-system layer.
+  include(cmake/linux.cmake)
 endif()
 
 # The SDL host (platform/sdl): window, input, touch, the app's setup and the Enhancements page, in its game mode
@@ -89,6 +112,8 @@ if(APPLE)
   set_source_files_properties(platform/sdl/host_apple.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 elseif(WIN32)
   list(APPEND ra2_host_sources platform/win/host_win.cpp)
+elseif(RA2_LINUX)
+  list(APPEND ra2_host_sources platform/sdl/host_linux.cpp)   # lane L1: the host's Linux services
 endif()
 add_library(ra2_host_objs OBJECT ${ra2_host_sources})
 target_link_libraries(ra2_host_objs PRIVATE SDL3::SDL3 ra2_port)
@@ -147,6 +172,11 @@ if(RA2_NATIVE_YR)
   elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(ra2_closure_frameworks Foundation UIKit UniformTypeIdentifiers AVFAudio CoreGraphics)
     set(RA2_NATIVE_CLOSURE_SYSTEM_LIBS "$<TARGET_FILE:SDL3-static>")
+  elseif(RA2_LINUX)
+    # Lane L1 (not wired for Yuri's Revenge yet: yr/yr.cmake has no Linux branch): no frameworks; the installed
+    # libSDL3.so and zlib (cmake/linux.cmake).
+    set(ra2_closure_frameworks "")
+    set(RA2_NATIVE_CLOSURE_SYSTEM_LIBS ${RA2_LINUX_SYSTEM_LIBS})
   else()
     set(ra2_closure_frameworks Foundation AppKit)
     if(TARGET SDL3-shared)
@@ -158,7 +188,7 @@ if(RA2_NATIVE_YR)
     endif()
   endif()
   set(ra2_host_frameworks "")
-  if(APPLE)
+  if(APPLE OR RA2_LINUX)
     set(ra2_host_frameworks -lz)
   endif()
   foreach(f IN LISTS ra2_closure_frameworks)
@@ -167,6 +197,8 @@ if(RA2_NATIVE_YR)
   set(ra2_original_layouts_target "")
   if(WIN32)
     set(ra2_original_layouts_target --target windows "--cxx=${CMAKE_CXX_COMPILER}")
+  elseif(RA2_LINUX)
+    set(ra2_original_layouts_target --target linux "--cxx=${CMAKE_CXX_COMPILER}")
   endif()
   if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     # One iOS app bundle: TARGET's executable named EXE in EXE.app, bundle id ID, home-screen name NAME, the icon
