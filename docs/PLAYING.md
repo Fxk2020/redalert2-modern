@@ -2,10 +2,11 @@
 
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
-RA2 runs Red Alert 2 and Yuri's Revenge natively on the Mac, on Windows and on iPhone/iPad. On Linux, the Windows
-build runs under Wine (section 7). RA2 includes no game data. It reads the files of a copy of the game you own.
-This guide covers getting a supported copy, pointing RA2 at it on each platform, and opening the downloads, which
-are not signed by Apple or Microsoft. The release is a **preview**: read the known issues at the end.
+RA2 runs Red Alert 2 and Yuri's Revenge natively on the Mac, on Windows and on iPhone/iPad, and (built from source)
+on Linux. On Linux, the Windows build also runs under Wine (section 7). RA2 includes no game data. It reads the
+files of a copy of the game you own. This guide covers getting a supported copy, pointing RA2 at it on each platform,
+and opening the downloads, which are not signed by Apple or Microsoft. The release is a **preview**: read the known
+issues at the end.
 
 RA2 is an unofficial, fan-made port. It is not affiliated with, endorsed by, or sponsored by Electronic Arts Inc.
 "Command & Conquer" and "Red Alert" are trademarks of Electronic Arts Inc.
@@ -70,6 +71,7 @@ RA2 never changes the game folder. Its own files are kept here:
 | --- | --- | --- |
 | Mac | `~/Library/Application Support/RA2Native` | `~/Library/Logs/RA2Native` |
 | Windows | `%APPDATA%\RA2Native` | `%LOCALAPPDATA%\RA2Native\Logs` |
+| Linux | `~/.config/RA2Native` (settings), `~/.local/share/RA2Native` (saved games) | `~/.local/state/RA2Native/Logs` |
 
 To choose another game folder later, quit RA2, delete the `settings` file in that folder and start RA2 again.
 
@@ -133,9 +135,30 @@ RA2 needs 64-bit **Windows 10 or later**.
    signed. Click **More info**, then **Run anyway**.
 3. If Windows Firewall asks about network access the first time you open a LAN game, allow it on private networks.
 
-## 7. Linux: the Windows build under Wine
+## 7. Opening RA2 on Linux
 
-There is no native Linux build yet. The Windows build runs under Wine.
+There are two ways to play on Linux: the native build, from source, and the Windows download under Wine.
+
+### The native Linux build
+
+RA2 built for 64-bit **Linux on x86_64**, with no Wine and no emulation. It is built from source; the packages and
+steps are in `docs/linux-port-notes.md` (Building). It is the least tested of the targets: it reaches the main menu
+and starts a skirmish in the automated checks, but the campaign, saves and LAN games have not been played on Linux.
+
+```
+./build.sh linux
+./build/linux/ra2-native --data-dir "<your game folder>"
+```
+
+- The game folder is the one section 1 describes. Its `BINKW32.DLL` is needed for the movies; without it the movies
+  stay black.
+- The window opens at the size of the screen, and the game's resolution follows the window when you resize it.
+- Started from a terminal, RA2 needs `--data-dir` each time. Started from the desktop (not from a terminal) or with
+  `--app`, it runs as the app does on the Mac and asks for the game folder the first time, as in section 3. That
+  first-run prompt has not been tried on Linux yet.
+- Its own files are in the folders the table in section 3 lists. RA2 never writes into your game folder.
+
+### The Windows build under Wine
 
 **Get the game files.** If you own the Steam copy, Valve's `steamcmd` downloads its Windows files on Linux, with no
 Windows PC. Some distributions package it, and Valve also offers it as a download. Replace `YOUR_NAME`

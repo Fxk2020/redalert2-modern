@@ -3,16 +3,28 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
 Status (2026-12-08): `./build.sh linux` (Red Alert 2) and `./build.sh linux-one` (both games behind the one-game host)
-build and link on x86_64 Linux, and both reach their main menus with the Steam game files. The ctests have not been
-run on Linux yet, and no game has been played to the end. The Mac and Windows paths are meant to be unchanged: the
+build and link on x86_64 Linux, and both reach their main menus with the Steam game files. On hammond the `static`
+and `ra2-quick` checks run: 16 of 20 pass, the two routes that need the install's own saves skip (Steam's copy has
+none), and two picture checks fail (`ra2-native-resolution` and `ra2-native-pause-screen`, below). No game has been
+played to the end. The Mac and Windows paths are meant to be unchanged: the
 link and data tools' Mac and Windows outputs were compared byte for byte before and after, but the Mac and Windows
 targets have not been rebuilt with these changes.
 
 ## Building
 
-Checked on CachyOS (Arch based) with clang 23.1.5, lld, CMake 4.5.1 and the system SDL3 (3.4.22).
+Checked on CachyOS (Arch based) with clang 23.1.5, lld, CMake 4.5.1 and the system SDL3 (3.4.22). aquasock's port
+built on Ubuntu 26.04 with its packages (their README, github.com/aquasock/redalert2-modern):
 
-- **libc++ is required** (Arch: `pacman --sync libc++`). The units are built in clang's MS mode with a 16-bit
+```
+sudo pacman --sync clang lld libc++ cmake ninja python sdl3                  # Arch, CachyOS
+sudo apt install cmake ninja-build python3 clang lld libc++-dev libc++abi-dev libunwind-dev libsdl3-dev   # Ubuntu
+```
+
+Ubuntu's clang has no unversioned `clang++` link without the metapackage: `build.sh linux` picks `clang++`, else
+`clang++-21` down to `clang++-19` (and the matching `ld.lld`), and the save-layout tools look for `clang++-21` down to
+`clang++-18` (`tools/original_layouts.py`).
+
+- **libc++ is required**. The units are built in clang's MS mode with a 16-bit
   `wchar_t`, and libstdc++ cannot work with that: it specializes for `wchar_t` and `unsigned short`, which are one
   type here, and needs `char16_t`, which MS mode turns off. Everything (units, port, host, glue) compiles and links
   against libc++.
@@ -30,13 +42,24 @@ build/linux/ra2-native --data-dir <your game folder> --run-to=menu --run-seconds
 ```
 
 Settings, saves and the log go to the XDG folders: `~/.config/RA2Native`, `~/.local/share/RA2Native`,
-`~/.local/state/RA2Native`.
+`~/.local/state/RA2Native`. The game folder is the one `docs/PLAYING.md` section 1 describes. Its `BINKW32.DLL` is
+needed for the movies: without it the game runs and the movies stay black. Playing it is `docs/PLAYING.md` section 7.
+
+**Automated runs** set `RA2_NATIVE_IGNORE_FOCUS=1` (every test harness does): the host then ignores the desktop's
+focus reports. Without it, a window that never gets the focus (a script, SSH, a second game window on a busy desktop)
+leaves the game inactive, and the start-up waits as a Windows program's does. `--run-to` runs also need
+`SDL_AUDIO_DRIVER=dummy` where no sound server answers.
+
+**The played checks and the Steam copy.** The routes' clicks are game pixels at 1024x768, the size in the RA2.INI of
+the install they were written against. Steam's RA2.INI says 640x480, so on Linux the checks read
+`build/linux/test-data` instead: links to `RB_DATA_DIR`'s files with RA2.INI and RA2MD.INI at `RB_TEST_SCREEN`
+(default 1024x768), made at configure time by `ra2/tools/ra2_test_data.py` (lane L9). The install is never written.
 
 ## How Linux fits the existing build
 
 - **Like the Mac for types, like Windows for names.** Linux x86_64 is LP64, so the units compile with the Mac's flags
-  less `-arch arm64` (`ra2/tools/ra2_probe.py --target linux`, plus `-fno-strict-return` and
-  `-D__GNUC_GNU_INLINE__=1`, which clang's MS mode drops and glibc's `string.h` needs). ELF names have no leading
+  less `-arch arm64` (`ra2/tools/ra2_probe.py --target linux`, plus `-stdlib=libc++`, `-fno-strict-return` and the
+  forced `platform/linux/dialect_linux.hpp`, below). ELF names have no leading
   underscore, as COFF has none, so the Windows paths that drop one underscore (`coff_asm_labels.py`, `yr_coff.py`,
   `ra2_windows_coff_sources`) apply as they are. C++ mangling is Itanium (LP64 `l`/`m`), so the Win64 spelling swap in
   `link_closure.py` now has its own switch and stays Windows-only.
@@ -59,10 +82,12 @@ Settings, saves and the log go to the XDG folders: `~/.config/RA2Native`, `~/.lo
   holds a type whose size differs between arm64 macOS and x86_64 Linux (`long double`, `va_list`, `mbstate_t`,
   `FILE`, `jmp_buf`, pthread types), so the offsets are expected to equal the Mac's; this has not been checked against
   a Mac build.
-- **Headers**: `prelude.hpp` accepts x86_64 Linux; `yr_prelude.h` leaves `off64_t`, `wint_t` and `mm_malloc.h` to
-  glibc; `yr_sdk.py` skips mingw's `_Interlocked*64`, `_bittest*64`, `_rotl64`/`_rotr64` (clang's builtins take a
-  `long` int64_t on Linux) and Winsock's `select`; `linux_char_traits.hpp` supplies the `char_traits<unsigned
-  short>` libc++ removed, as the Windows build does. `yr_units.py` also writes each header under the exact spelling an
+- **Headers**: `platform/linux/dialect_linux.hpp` is force-included first, as `dialect_win.hpp` is on Windows (lane
+  L10, aquasock's approach): `__GNUC_GNU_INLINE__` for glibc, and mingw's `_Interlocked*64` and `_bittest*64` marked
+  defined (clang's builtins take a `long` int64_t on Linux). `prelude.hpp` accepts x86_64 Linux; `yr_prelude.h`
+  leaves `off64_t`, `wint_t` and `mm_malloc.h` to glibc (`mm_malloc.h` must come after the prelude's `wchar_t`);
+  `yr_sdk.py` still removes `_rotl64`/`_rotr64` from winnt.h and Winsock's `select`, which no macro can reach;
+  `linux_char_traits.hpp` supplies the `char_traits<unsigned short>` libc++ removed, as the Windows build does. `yr_units.py` also writes each header under the exact spelling an
   `#include` asks for (Linux file names are case-sensitive; on the Mac and Windows this writes nothing).
 - **OS seams**: `port/src/os_linux.cpp` (clocks, thread ids, `statfs` and `/proc/self/mounts`, `sysinfo`,
   `REG_RIP`/`REG_RBP`) and `platform/linux/host_linux.cpp` (`/proc/self/exe`, XDG folders, fork/exec for the crash
@@ -79,14 +104,26 @@ Settings, saves and the log go to the XDG folders: `~/.config/RA2Native`, `~/.lo
 
 ## Not done yet
 
-- The ctests on Linux (`static`, `ra2-quick`, `ra2-main`, the campaign replays, resaves, chain, step; the YR and
-  one-game rows), and the AddressSanitizer and UBSan builds.
+- The other ctests on Linux (`ra2-main`, the campaign replays, resaves, chain, step; the YR and one-game rows), and
+  the AddressSanitizer and UBSan builds.
+- `ra2-native-resolution` on a HiDPI desktop: hammond's display is at 2x, so the window dumps are 2880x1800 for a
+  1440x900 window, and the check's margin test (`tests/resolution_change.py`, which takes the dump's size as the
+  game's) counts the menu itself as leftovers. aquasock reports it passing at 1x.
+- `ra2-native-pause-screen`: the Allied backdrop is lit in 87% of its tiles where the check wants 90% (93.6% on the
+  Mac). The pictures look right; the side the skirmish gives the player may differ with the Steam INI.
 - Saves and LAN games between Linux and the Mac, Windows and the original executables.
 - Rebuilding the Mac, iOS and Windows targets with these changes.
 - Packaging (no AppImage or Flatpak).
 
 ## Prior art
 
+- aquasock/redalert2-modern (GPL-3.0-or-later): a parallel native Linux port of this tree, combined into this branch.
+  Their commits on this branch: the desktop-sized window (bb264ec), the save-layout tools on any distribution's
+  clang (709c57a) and `build.sh linux` picking the machine's compiler and linker (4cc95f5). Taken from their port as
+  well: the forced dialect header (lane L10), the `platform/linux/` layout and the Ubuntu build notes above. Left
+  out: their `_aligned_malloc` (`yr_prelude.h` reads `mm_malloc.h` in its POSIX branch, which needs none) and their
+  `char_traits` for `std::basic_string<WCHAR>` in `storage.cpp` (`linux_char_traits.hpp` already supplies
+  `char_traits<unsigned short>`).
 - sp00nznet/redalert2-recomp: native Linux Red Alert 2 and Yuri's Revenge by static recompilation of game.exe and
   gamemd.exe to C (32-bit, SDL2), with Win32 calls from pcrecomp's `runtime/win32hle` (MIT). A behaviour reference.
 - Vanilla Conquer (Tiberian Dawn and Red Alert 1): a native 64-bit Linux build; `cmake/Compilers.cmake`,
