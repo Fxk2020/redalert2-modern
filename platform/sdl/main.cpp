@@ -170,8 +170,18 @@ void install_settings_without_app()
 {
     app_settings.load();
     ra2_enhancements_store(enhancement_get, enhancement_set);
-    // The window may already be fullscreen (Alt+Return) when the game ends, and the app remembers
-    // that; so does a plain launch, for the same reason.
+    // The saved Fullscreen has to be applied, and the app settings saved on the way out (Scout1250,
+    // the user: "fullscreen still does not remember its previous state"). Two halves were missing
+    // on a plain launch. Opening the window took want_fullscreen from `ra2_sdl_host_options`, which
+    // only the packaged-app path called, so the saved value was read and never used: every launch
+    // started windowed. And quitting went through the host's `quit()`, which saves RA2.INI
+    // (`ra2_native_save_settings`) and then calls `_exit(0)` -- that skips atexit, so the settings
+    // file was not written either. `ra2_sdl_host_options` sets both the fullscreen the window opens
+    // with and the on-quit save, so the same call the app makes fixes each; `app` stays false,
+    // which keeps the focus pause off and leaves RA2_NATIVE_FOCUS_PAUSE to ra2_install_sdl_host.
+    // The window may already be fullscreen (Alt+Return) when the game ends: save_app_settings
+    // records the live state, not the toggle.
+    ra2_sdl_host_options(false, app_settings.get("fullscreen") == "1", save_and_restart);
     atexit(save_app_settings);
 }
 
