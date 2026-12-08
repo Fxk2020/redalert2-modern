@@ -48,3 +48,18 @@ The plan was cut short so the remaining work could be split across parallel agen
 - platform/sdl/host_linux.cpp (host_os.hpp): /proc/self/exe, XDG config/data/state folders, fork/execv crash
   report and relaunch, kill(pid,0) polling wait, xdg-open reveal, iOS-only functions return false. Syntax-checked.
 - Neither file is wired into CMake yet (CMakeLists.txt only adds host_apple.mm / host_win.cpp).
+
+## Status after the merge (integration, 2026-12-07)
+
+- `./build.sh linux` builds and links `build/linux/ra2-native` (libc++, lld, the system SDL3 and zlib).
+  `ra2-native --data-dir <Steam RA2> --run-to=menu` reaches the main menu in 13.8 s (the Wine check: 14 s).
+  Link closure: 63 traps (online/WOL, assembler and test names), none a naming or alias miss.
+- `./build.sh linux-one` builds `build/linux-one/ra2yr-native` with `ra2-engine.so` and `yr-engine.so`. It reaches
+  the RA2 menu in 13.9 s, and with `--game=yr` the YR menu in 13.4 s when `RA2_NATIVE_MOVIE_SKIP=1` (a first start
+  otherwise plays EA_WWLOGO and the long A00_F00E intro first).
+- Put the toolchain venv AFTER the system folders on PATH (`PATH=$PATH:toolchains/venv/bin`), so CMake picks the
+  system Python 3 and only ninja comes from the venv.
+- From a shell with no `XDG_RUNTIME_DIR` (an SSH or agent shell), set `XDG_RUNTIME_DIR=/run/user/$(id -u)` or SDL
+  finds no display or audio.
+- gdb cannot read an engine loaded from a memfd (its path is `/proc/self/fd/N`, read in gdb's own process): preload
+  a `memfd_create` that fails with ENOSYS and one_game.cpp copies the engine to a file under TMPDIR instead.
