@@ -35,6 +35,10 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 # Lane L1: the native x86_64 Linux build (cmake/linux.cmake).
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(RA2_LINUX ON)
+  # libc++ for every C++ object and the link (the port, the host, the glue and the units alike, so the C++ names they
+  # share have one ABI), as on the Mac and Windows: the units cannot take libstdc++ (ra2/tools/ra2_probe.py, lane L2).
+  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-stdlib=libc++>")
+  add_link_options(-stdlib=libc++)
 else()
   set(RA2_LINUX OFF)
 endif()
@@ -90,6 +94,9 @@ endif()
 # The platform seams: Win32 / DirectDraw / DirectSound / Winsock / OLE and the VC6 C runtime surface the game
 # imports, implemented on POSIX and SDL3 under the same C names (port/). Built without the VC6 dialect.
 file(GLOB RA2_PORT_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/port/src/*.cpp")
+if(RA2_LINUX)
+  list(FILTER RA2_PORT_SOURCES EXCLUDE REGEX "/os_apple\\.cpp$")   # lane L1: os_linux.cpp is Linux's
+endif()
 add_library(ra2_port STATIC ${RA2_PORT_SOURCES})
 target_include_directories(ra2_port PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/port/include")
 target_compile_options(ra2_port PRIVATE -Wall -Wno-unused-parameter -Wno-unused-function)
@@ -164,6 +171,11 @@ if(RA2_NATIVE_YR)
     # has -fno-strict-return by default; mingw's clang put a trap (int3) there (lane P19: Yuri's Revenge's
     # TechnoClass::VoiceDeploy at an MCV's deploy click, "Red Alert 2 stopped" on codex1's PC).
     target_compile_options(ra2_dialect INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:-fno-strict-return>")
+  elseif(RA2_LINUX)
+    # x86_64 Linux (lanes L2, L8): the Red Alert 2 units' Linux flags (ra2/tools/ra2_probe.py): a function that falls
+    # off its end returns as on the Mac, and glibc's C++ inline wrappers get the GNU inline semantics clang's MS mode
+    # does not announce.
+    target_compile_options(ra2_dialect INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:-fno-strict-return;-D__GNUC_GNU_INLINE__=1>")
   endif()
   # The host's Apple frameworks and zlib, and what link_closure.py counts as system.
   if(WIN32)

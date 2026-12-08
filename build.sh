@@ -10,6 +10,7 @@
 #   ./build.sh yr-windows             Yuri's Revenge for Windows (x86_64):       build/windows/YRNative.exe
 #   ./build.sh windows-one            both games for Windows:                    build/windows-one/RA2/RA2.exe
 #   ./build.sh linux                  Red Alert 2 for Linux (x86_64):            build/linux/ra2-native
+#   ./build.sh linux-one              both games for Linux (x86_64):             build/linux-one/ra2yr-native
 #   ./build.sh all                    mac, mac-one, ios simulator, windows, yr-windows and windows-one in turn
 #
 # Each configures its own build folder (Release), builds the game, packages it and prints the result's path.
@@ -232,6 +233,23 @@ build_linux() {
   echo "Built: $b/ra2-native"
 }
 
+# Both games for Linux (lane L8; yr/combined.cmake): the thin host ra2yr-native with the engines ra2-engine.so and
+# yr-engine.so beside it (no package yet).
+build_linux_one() {
+  [[ "$(uname -s)" == Linux ]] || die "the linux-one target builds on Linux"
+  need cmake "install CMake 3.24 or later"
+  need ninja "install Ninja and put it on PATH"
+  need python3 "install Python 3"
+  need clang "install clang"
+  need ld.lld "install lld"
+  local mingw; mingw=$(llvm_mingw)
+  local b="${RA2_BUILD_DIR:-build/linux-one}"
+  RA2_LLVM_MINGW="$mingw" cmake -S . -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=Release -DRA2_LLVM_MINGW="$mingw" \
+        -DRA2_NATIVE_YR=ON -DRA2_NATIVE_COMBINED=ON "$@"
+  RA2_LLVM_MINGW="$mingw" cmake --build "$b" --target ra2yr-native ra2-engine yr-engine
+  echo "Built: $b/ra2yr-native (ra2-engine.so, yr-engine.so beside it)"
+}
+
 what="${1:-}"
 if [[ $# -gt 0 ]]; then shift; fi
 case "$what" in
@@ -241,7 +259,8 @@ case "$what" in
   yr-windows) build_yr_windows "$@" ;;
   windows-one) build_windows_one "$@" ;;
   linux) build_linux "$@" ;;
+  linux-one) build_linux_one "$@" ;;
   all) build_mac; build_mac_one; build_ios simulator; build_windows; build_yr_windows; build_windows_one ;;
   ios) build_ios "$@" ;;
-  *) sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64 ;;
+  *) sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64 ;;
 esac

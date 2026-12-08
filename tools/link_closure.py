@@ -145,10 +145,11 @@ def windows_system_exports(sysroot, libs=()):
 
 
 # The shared libraries the Linux game links (lane L3): clang++'s defaults on glibc,
-# glibc's split-off libraries (empty stubs since glibc 2.34, real on an older one) and
-# zlib (the host's mod import; the Mac's libz.tbd). SDL3 comes in --system-libs.
+# glibc's split-off libraries (empty stubs since glibc 2.34, real on an older one),
+# libc++ and its ABI library (the build's -stdlib=libc++, lane L2) and zlib (the host's
+# mod import; the Mac's libz.tbd). SDL3 comes in --system-libs.
 LINUX_SHARED = ['libc.so.6', 'libm.so.6', 'libpthread.so.0', 'libdl.so.2', 'librt.so.1', 'ld-linux-x86-64.so.2',
-                'libstdc++.so.6', 'libgcc_s.so.1', 'libz.so.1']
+                'libstdc++.so.6', 'libc++.so.1', 'libc++abi.so.1', 'libgcc_s.so.1', 'libz.so.1']
 # The startup objects and the static part of glibc the driver adds around them (its
 # builtins library is asked for separately: libgcc.a, or compiler-rt's with --rtlib).
 LINUX_STATIC = ['Scrt1.o', 'crt1.o', 'crti.o', 'crtn.o', 'crtbeginS.o', 'crtendS.o', 'libc_nonshared.a']

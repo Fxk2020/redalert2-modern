@@ -6,7 +6,7 @@
 # symbols in assembler labels are compiled from the Windows build's copies (tools/coff_asm_labels.py,
 # yr/tools/yr_coff.py) and the link tools read them as on Windows; C++ names keep the Itanium (Mac) mangling.
 # platform/sdl/host_linux.cpp and port/src/os_linux.cpp are the host's and the port's operating-system services.
-# SDL3 is the installed package (find_package), the C++ runtime libstdc++.
+# SDL3 is the installed package (find_package), the C++ runtime the distribution's libc++ (CMakeLists.txt).
 if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
   # The units' VC6 dialect (-fms-extensions, -fwritable-strings, -fdelayed-template-parsing ...) is clang's.
   message(FATAL_ERROR "the Linux build needs clang and clang++ (got ${CMAKE_C_COMPILER_ID} / ${CMAKE_CXX_COMPILER_ID}): "
@@ -44,9 +44,14 @@ function(ra2_linux_elf_sources out_var)
   endforeach()
   set(${out_var} "${compiled}" PARENT_SCOPE)
 endfunction()
+# Yuri's Revenge's cmake (yr/yr.cmake, lane L8) asks for the Windows build's name.
+function(ra2_windows_coff_sources out_var)
+  ra2_linux_elf_sources(compiled ${ARGN})
+  set(${out_var} "${compiled}" PARENT_SCOPE)
+endfunction()
 
 # The library whose exports link_closure.py counts as system besides those the compiler's driver links (glibc,
-# libstdc++, libgcc_s) and zlib, which it finds itself: SDL3 (SDL3::SDL3 is an alias of the installed libSDL3.so, or of
+# libc++, libgcc_s) and zlib, which it finds itself: SDL3 (SDL3::SDL3 is an alias of the installed libSDL3.so, or of
 # the static library a source build, RA2_SDL_SOURCE, makes, as the iOS build links it).
 set(RA2_LINUX_SYSTEM_LIBS "$<TARGET_FILE:SDL3::SDL3>")
 # zlib: the host's mod import (the Mac's -lz).

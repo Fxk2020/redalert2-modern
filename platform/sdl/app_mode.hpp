@@ -272,6 +272,11 @@ std::string wait_pick(Pick &p)
 #if defined(_WIN32)
 const char *const kDefaultFolder = nullptr;
 const char kOwnFiles[] = "in your AppData folder";
+#elif defined(__linux__)
+// Linux (lane L1): the home folder (games live anywhere there: Steam's library, Wine
+// prefixes); the app's own files are host_linux.cpp's XDG data folder.
+const char *const kDefaultFolder = getenv("HOME");
+const char kOwnFiles[] = "in ~/.local/share/RA2Native";
 #else
 const char *const kDefaultFolder = "/Applications";
 const char kOwnFiles[] = "in your Library";
