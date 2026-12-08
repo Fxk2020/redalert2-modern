@@ -316,6 +316,20 @@ set(RB_GAME_EXE "" CACHE FILEPATH "The game.exe whose stored data the game loads
 if(NOT RB_GAME_EXE AND RB_DATA_DIR)
   set(RB_GAME_EXE "${RB_DATA_DIR}/game.exe")
 endif()
+if(RA2_LINUX AND RB_DATA_DIR)
+  # Lane L9: the played checks' clicks are game pixels at 1024x768, the resolution in the RA2.INI of the install they
+  # were written against; the Steam copy's says 640x480, and on it every route stopped at the main menu (its first click
+  # off the screen). The checks read a folder beside the build instead (ra2/tools/ra2_test_data.py: links to the install,
+  # RA2.INI and RA2MD.INI at RB_TEST_SCREEN); a normal variable over the cache entry, so every check below takes it and
+  # RB_GAME_EXE stays the install's. The install itself is never written.
+  set(RB_TEST_SCREEN "1024x768" CACHE STRING "Linux: the [Video] resolution of the played checks' RA2.INI (their clicks assume 1024x768)")
+  execute_process(COMMAND "${RB_PYTHON3}" -B "${RB_DIR}/tools/ra2_test_data.py" --data-dir "${RB_DATA_DIR}"
+                          --out "${CMAKE_BINARY_DIR}/test-data" --screen "${RB_TEST_SCREEN}" RESULT_VARIABLE rb_test_data_result)
+  if(NOT rb_test_data_result EQUAL 0)
+    message(FATAL_ERROR "ra2_test_data.py could not make ${CMAKE_BINARY_DIR}/test-data from ${RB_DATA_DIR}")
+  endif()
+  set(RB_DATA_DIR "${CMAKE_BINARY_DIR}/test-data")
+endif()
 enable_testing()
 # Lane P4: every type in data/original_save_types.txt has an i686 and an arm64 layout in the rebuild units
 # and their members pair completely (main's native-original-layouts over the rebuild).
