@@ -44,6 +44,14 @@ need() { command -v "$1" >/dev/null 2>&1 || die "$1 not found: $2"; }
 
 windows_host() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; esac; return 1; }
 
+# The Linux target's compiler and linker: the plain names where they exist (the clang and lld
+# metapackages put them on PATH), else the versioned packages a distribution installs (Ubuntu 26.04
+# carries clang-21 and lld-21, and /usr/bin/clang only with the metapackage). Clang's MS mode is what
+# the units' VC6 dialect needs, so a gcc-only machine cannot build them whatever this picks.
+pick_cc() { for c in clang++ clang++-21 clang++-20 clang++-19; do command -v "$c" >/dev/null 2>&1 && { echo "$c"; return; }; done; echo clang++; }
+pick_cxx_as_c() { local c=${1/clang++/clang}; command -v "$c" >/dev/null 2>&1 && echo "$c" || echo clang; }
+pick_ld() { for l in ld.lld ld.lld-21 ld.lld-20 ld.lld-19; do command -v "$l" >/dev/null 2>&1 && { echo "$l"; return; }; done; echo ld.lld; }
+
 # A folder as the native tools read it: C:/... under Git Bash or MSYS2 (pwd -W), else as it is.
 native_dir() { (cd "$1" && if windows_host; then pwd -W; else pwd; fi); }
 
@@ -224,11 +232,18 @@ build_linux() {
   need cmake "install CMake 3.24 or later"
   need ninja "install Ninja and put it on PATH"
   need python3 "install Python 3"
-  need clang "install clang"
-  need ld.lld "install lld"
+  need "$(pick_cc)" "install clang with libc++ (sudo apt install clang libc++-dev libc++abi-dev)"
+  need "$(pick_ld)" "install lld (sudo apt install lld)"
   local mingw; mingw=$(llvm_mingw)
   local b="${RA2_BUILD_DIR:-build/linux}"
-  RA2_LLVM_MINGW="$mingw" cmake -S . -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=Release -DRA2_LLVM_MINGW="$mingw" "$@"
+  local cxx c; cxx=$(pick_cc); c=$(pick_cxx_as_c "$cxx")
+  # -stdlib=libc++ belongs on the command line, not only in the top-level CMakeLists: CMake's own
+  # compiler check runs inside project(), before that file's add_compile_options, so a machine with
+  # libc++ but no libstdc++ headers (a clang-only install, which is what docs/PLAYING.md's Linux
+  # instructions produce) fails at "cannot find -lstdc++" before the build starts.
+  RA2_LLVM_MINGW="$mingw" cmake -S . -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=Release -DRA2_LLVM_MINGW="$mingw" \
+        -DCMAKE_C_COMPILER="$c" -DCMAKE_CXX_COMPILER="$cxx" -DCMAKE_ASM_COMPILER="$c" \
+        -DCMAKE_CXX_FLAGS="-stdlib=libc++" -DCMAKE_EXE_LINKER_FLAGS="-stdlib=libc++ -fuse-ld=lld" "$@"
   RA2_LLVM_MINGW="$mingw" cmake --build "$b" --target ra2-native
   echo "Built: $b/ra2-native"
 }
