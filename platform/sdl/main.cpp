@@ -157,6 +157,24 @@ void enhancement_set(const char *key, const char *value)
 #include <string>
 extern "C" int ra2_enh_sidebar_height(int screen_height);   // platform/sdl/enhancements.cpp
 void ra2_enhancements_store(std::string (*get)(const char *), void (*set)(const char *, const char *));
+
+// A plain launch (not the packaged app: Linux, and a terminal start on the Mac) keeps the same
+// settings file and the same Enhancements page as the app, so a choice made on the page survives a
+// restart. It used to be app-only: `launched_as_app()` is false on Linux, so `app_mode` was false,
+// and both `ra2_enhancements_store` and the save-on-exit call sat inside the app block -- nothing was
+// written and there was no settings file at all, so Fullscreen, Scale movies and every other row was
+// lost when the game quit.
+// A --run-to test run writes nothing (its environment and its write folder are the test's), and
+// RA2_NATIVE_SETTINGS names another file for the first-run tests, which both paths honour.
+void install_settings_without_app()
+{
+    app_settings.load();
+    ra2_enhancements_store(enhancement_get, enhancement_set);
+    // The window may already be fullscreen (Alt+Return) when the game ends, and the app remembers
+    // that; so does a plain launch, for the same reason.
+    atexit(save_app_settings);
+}
+
 void ra2_enhancements_mods(std::vector<std::string> (*list)(), const char *running, void (*switch_to)(const char *),
                            bool restarts);
 void ra2_enhancements_mod_info(bool (*info)(const char *folder, std::string *name, std::string *description));
@@ -645,6 +663,11 @@ int main(int argc, char **argv)
         ra2_native_original_records();
     }
     if (!smoke) {
+#ifdef RA2_APP_MODE
+        // A test run (--run-to) keeps its own environment and its write folder and writes no settings:
+        // a recorded run must neither inherit nor change a player's saved file.
+        if (!app_mode && !run_to) install_settings_without_app();
+#endif
         // Hand over to the game: it creates its window through CreateWindowExA
         // (the host hook opens the SDL window) and runs its own message loop.
         ra2_install_sdl_host();
