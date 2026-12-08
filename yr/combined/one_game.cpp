@@ -27,6 +27,19 @@
 // DLL entry point with DLL_PROCESS_DETACH (what FreeLibrary would run: the C runtime's atexit table
 // of that DLL, the static destructors), and its image stays loaded, never called again. Copies of
 // earlier runs left in %TEMP% are deleted at the next start.
+//
+// x86_64 Linux (lane L8): the engines are shared objects (ra2-engine.so, yr-engine.so) beside
+// ra2yr-native, each exporting only ra2_engine_main (a version script), linked against the one
+// system libSDL3.so all three share. Each start dlopens a fresh copy (copied to $TMPDIR and
+// unlinked once mapped: glibc's loader, as dyld, maps a file once per process); an ended engine's
+// exit handlers run through its DT_FINI_ARRAY (what dlclose would run: crtbegin's
+// __do_global_dtors_aux, which calls __cxa_finalize with the engine's own __dso_handle: its atexit
+// table and static destructors), and its image stays mapped, never called again. ra2yr-one (the
+// iOS form) is not built on Linux: glibc has no __cxa_finalize_ranges to end one game's handlers
+// inside one image.
+#if RA2_NATIVE_ONE_EXECUTABLE && defined(__linux__)
+#error "ra2yr-one is not built on Linux (yr/combined.cmake): the engines are shared objects there"
+#endif
 #ifdef _WIN32
 #define SDL_MAIN_HANDLED 1
 #endif
@@ -35,6 +48,10 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <direct.h>
+#elif defined(__linux__)
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <link.h>
 #else
 #if !RA2_NATIVE_ONE_EXECUTABLE
 #include <copyfile.h>
@@ -60,7 +77,7 @@
 #include <mach-o/ldsyms.h>
 #endif
 
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__linux__)
 extern "C" {
 // libSystem: the exit handlers registered by code in the given ranges (what dlclose runs).
 struct __cxa_range_t { const void *addr; size_t length; };
@@ -87,6 +104,12 @@ std::string settings_path()
 #ifdef _WIN32
     const char *appdata = getenv("APPDATA");     // host_win.cpp settings_dir: %APPDATA%\RA2Native
     return std::string(appdata ? appdata : ".") + "\\RA2Native\\settings";
+#elif defined(__linux__)
+    // host_linux.cpp settings_dir: $XDG_CONFIG_HOME/RA2Native (an absolute one), else ~/.config/RA2Native.
+    const char *config = getenv("XDG_CONFIG_HOME");
+    if (config && *config == '/') return std::string(config) + "/RA2Native/settings";
+    const char *home = getenv("HOME");
+    return std::string(home && *home ? home : ".") + "/.config/RA2Native/settings";
 #else
     const char *home = getenv("HOME");
     return std::string(home ? home : "") + "/Library/Application Support/RA2Native/settings";
@@ -166,7 +189,14 @@ std::string executable_dir()
     size_t slash = path.find_last_of("/\\");
     return slash == std::string::npos ? "." : path.substr(0, slash);
 #endif
-#ifndef _WIN32
+#if defined(__linux__)
+    char buf[PATH_MAX];
+    ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
+    if (n <= 0) return ".";
+    std::string path(buf, (size_t)n);
+    size_t slash = path.rfind('/');
+    return slash == std::string::npos ? "." : path.substr(0, slash);
+#elif !defined(_WIN32)
     char buf[4096];
     uint32_t size = sizeof buf;
     if (_NSGetExecutablePath(buf, &size) != 0) return ".";
@@ -180,7 +210,7 @@ std::string executable_dir()
 struct Engine {
     void *handle = nullptr;
     ra2_engine_main_fn main = nullptr;
-    const void *base = nullptr;     // its Mach-O header
+    const void *base = nullptr;     // its Mach-O header (Windows: its module; Linux: its link_map)
 };
 
 #ifdef _WIN32
@@ -244,6 +274,98 @@ void finalize_engine(Engine const &e)
     if (!rva) return;
     typedef BOOL (WINAPI *DllEntry)(HINSTANCE, DWORD, LPVOID);
     ((DllEntry)(void *)(base + rva))((HINSTANCE)e.handle, DLL_PROCESS_DETACH, nullptr);
+}
+#elif defined(__linux__)
+// A copy of the engine's shared object: plain reads and writes (no copyfile here), its mode kept.
+bool copy_engine(std::string const &from, const char *to)
+{
+    int in = open(from.c_str(), O_RDONLY | O_CLOEXEC);
+    if (in < 0) return false;
+    struct stat st = {};
+    fstat(in, &st);
+    int out = open(to, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, (st.st_mode & 0777) | 0500);
+    if (out < 0) {
+        close(in);
+        return false;
+    }
+    std::vector<char> buf(1 << 20);
+    bool ok = true;
+    for (;;) {
+        ssize_t n = read(in, buf.data(), buf.size());
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) {
+            ok = n == 0;
+            break;
+        }
+        for (ssize_t done = 0; ok && done < n;) {
+            ssize_t w = write(out, buf.data() + done, (size_t)(n - done));
+            if (w < 0 && errno == EINTR) continue;
+            if (w <= 0) ok = false;
+            else done += w;
+        }
+        if (!ok) break;
+    }
+    close(in);
+    if (close(out) != 0) ok = false;
+    if (!ok) unlink(to);
+    return ok;
+}
+
+// A fresh image of the engine: glibc's loader maps a file once per process (by its device and
+// inode), so each start copies it. RTLD_LOCAL: the two engines never see each other's names.
+bool load_engine(std::string const &dir, int game, int serial, Engine &out)
+{
+    std::string engine = dir + "/" + (game == RA2_ENGINE_YR ? "yr-engine.so" : "ra2-engine.so");
+    const char *tmpdir = getenv("TMPDIR");
+    char copy[1024];
+    snprintf(copy, sizeof copy, "%s/ra2yr-%d-%d-%s.so", tmpdir && *tmpdir ? tmpdir : "/tmp", (int)getpid(), serial, game_key(game));
+    if (!copy_engine(engine, copy)) {
+        fprintf(stderr, "one-game: cannot copy %s: %s\n", engine.c_str(), strerror(errno));
+        return false;
+    }
+    void *handle = dlopen(copy, RTLD_NOW | RTLD_LOCAL);
+    unlink(copy);
+    if (!handle) {
+        fprintf(stderr, "one-game: %s: %s\n", engine.c_str(), dlerror());
+        return false;
+    }
+    auto entry = (ra2_engine_main_fn)dlsym(handle, "ra2_engine_main");
+    struct link_map *map = nullptr;
+    if (!entry || dlinfo(handle, RTLD_DI_LINKMAP, &map) != 0 || !map) {
+        fprintf(stderr, "one-game: %s has no ra2_engine_main\n", engine.c_str());
+        return false;
+    }
+    out.handle = handle;
+    out.main = entry;
+    out.base = map;
+    return true;
+}
+
+// The ended engine's exit handlers, as dlclose would run them (glibc's _dl_fini order: the
+// DT_FINI_ARRAY entries last to first, then DT_FINI), now rather than at the process's exit over
+// another game; the image stays mapped (a thread of it may still be parked there). Its
+// __do_global_dtors_aux runs __cxa_finalize for the engine's __dso_handle (the handlers its code
+// registered, each marked done) and then stays done, so the loader's own pass at the process's
+// exit finds nothing left to run.
+void finalize_engine(Engine const &e)
+{
+    const struct link_map *map = (const struct link_map *)e.base;
+    ElfW(Addr) base = map->l_addr;
+    ElfW(Addr) fini_array = 0, fini = 0;
+    size_t fini_array_size = 0;
+    for (const ElfW(Dyn) *d = map->l_ld; d->d_tag != DT_NULL; ++d) {
+        if (d->d_tag == DT_FINI_ARRAY) fini_array = d->d_un.d_ptr;
+        else if (d->d_tag == DT_FINI_ARRAYSZ) fini_array_size = d->d_un.d_val;
+        else if (d->d_tag == DT_FINI) fini = d->d_un.d_ptr;
+    }
+    // The loader leaves these tags as the file has them (not relocated: _dl_fini adds l_addr).
+    typedef void (*Finaliser)(void);
+    if (fini_array && fini_array_size) {
+        Finaliser *list = (Finaliser *)(base + fini_array);
+        for (size_t i = fini_array_size / sizeof(Finaliser); i-- > 0;)
+            if (list[i]) list[i]();
+    }
+    if (fini) ((Finaliser)(base + fini))();
 }
 #elif !RA2_NATIVE_ONE_EXECUTABLE
 // A fresh image of the bundle: dyld maps a file once per process, so each start copies it.
