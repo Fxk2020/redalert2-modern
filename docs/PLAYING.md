@@ -153,11 +153,13 @@ on Linux, and saves have not been moved between Linux and the Mac or Windows ver
 
 - The game folder is the one section 1 describes. Its `BINKW32.DLL` is needed for the movies; without it the movies
   stay black.
-- The window opens at the size of the screen, and the game's resolution follows the window when you resize it.
-- Started from a terminal, RA2 needs `--data-dir` each time. Started from the desktop (not from a terminal) or with
-  `--app`, it runs as the app does on the Mac and asks for the game folder the first time, as in section 3. That
-  first-run prompt has not been tried on Linux yet.
-- Its own files are in the folders the table in section 3 lists. RA2 never writes into your game folder.
+- The game runs at the resolution picked in its options, as on Windows. In a window or screen of another shape, it
+  shows that resolution with black bars. `RA2_NATIVE_WIDESCREEN=1` makes the resolution follow the window instead.
+- Started from a terminal, RA2 needs `--data-dir` each time, and it writes its INI files and saved games into the
+  game folder. Add `--app` to run it as the app does on the Mac, the same as starting it from the desktop (not from a
+  terminal): its own files then go in the folders the table in section 3 lists, and it never writes into your game
+  folder. Without `--data-dir`, the app asks for the game folder the first time, as in section 3. That first-run
+  prompt has not been tried on Linux yet.
 
 ### The Windows build under Wine
 
