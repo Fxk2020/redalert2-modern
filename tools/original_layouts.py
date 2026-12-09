@@ -62,7 +62,7 @@ WIN_DIALECT = ROOT / 'platform/win/dialect_win.hpp'
 # its forced dialect header first, as the build has it (lane L10: platform/linux/dialect_linux.hpp).
 LINUX_DIALECT = ROOT / 'platform/linux/dialect_linux.hpp'
 TRIPLES = {'i686': ['-target', 'i686-pc-windows-msvc', '-DRA2PORT_ALLOW_HOST'], 'arm64': ['-arch', 'arm64'],
-           'win64': ['-include', str(WIN_DIALECT)], 'linux64': ['-include', str(LINUX_DIALECT), '-DRA2PORT_ALLOW_HOST']}
+           'win64': ['-include', str(WIN_DIALECT)], 'linux64': ['-include', str(LINUX_DIALECT), '-DRA2PORT_ALLOW_HOST', '-stdlib=libc++']}
 NATIVE = 'arm64'          # --target windows: 'win64'; --target linux: 'linux64'
 def default_cxx():
     """The C++ compiler to dump layouts with: `clang++` where that name exists, else the versioned
