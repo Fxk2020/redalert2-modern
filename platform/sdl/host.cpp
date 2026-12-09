@@ -301,7 +301,6 @@ bool is_fullscreen() { return window && (SDL_GetWindowFlags(window) & SDL_WINDOW
 int render_scale = 1;                       // the game's screen to the window's (lane C16; update_layout_scaled)
 extern "C" int ra2_enh_render_scale(void);
 extern "C" int ra2_enh_sidebar_height(int screen_height);   // enhancements.cpp: the sidebar surface's rows (widescreen)
-extern "C" int ra2port_is_test_run(void);                   // run_progress.cpp: --run-to armed a test run
 extern "C" int ra2_enh_sidebar_rows_for(int screen_height); // enhancements.cpp: the same, nothing noted or logged (P100)
 extern "C" int ra2_enh_dialog_screen(void);   // platform/sdl/enhancements.cpp: in-play dialogs at the window's size (C16)
 // Widescreen (lane Y8; link/native_widescreen.cpp): the Mac app's game mode follows its window, so
@@ -318,16 +317,20 @@ bool widescreen_on()
     static const char *env = getenv("RA2_NATIVE_WIDESCREEN");
     if (env && *env == '0') return false;
     if (env && *env == '1') return true;
-#if defined(__linux__)
-    // A played Linux desktop follows its window, as the Mac app does. This cannot come from
-    // ra2_sdl_host_options' `widescreen = app && ...`: that runs only in app mode, which Linux never
-    // enters (app_mode needs an .app bundle or --app), so on Linux the flag stayed false and every
-    // mode change was free to resize the window. A --run-to run keeps the game's own modes so its
-    // frames stay the ones the INI names.
-    return !ra2port_is_test_run();
-#else
+    // The window follows the mode, not the mode the window (aquasock, 2026-12-08; agreed with
+    // wormeyman). Upstream keeps this off everywhere but the Mac app: `widescreen` is assigned only
+    // under `#if defined(__APPLE__)`, so on Linux the game keeps its own modes and a picture that
+    // does not match the window is letterboxed, centred.
+    //
+    // This reverses 8e7073c / bb264ec, which made a played Linux desktop follow its window. That
+    // behaviour has a failure mode: drag the window taller than wide and the mode derived from its
+    // aspect is a portrait one (816x1080 for a 938x1046 window), which at render scale 2 is a
+    // 1464-wide picture drawn into a 938-wide window -- the picture 1.5x the window in each
+    // direction, clipped and distorted. RA2 has no portrait layout. It also fed a mode-change loop
+    // (the target derived from the window's aspect, each change nudging the window, the aspect
+    // turning enough to flip the target back), which is why this removes the loop at the source
+    // rather than damping it. RA2_NATIVE_WIDESCREEN=1 still asks for the old behaviour (tests).
     return widescreen;
-#endif
 }
 void fit_window(int width, int height)
 {
