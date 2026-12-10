@@ -3082,9 +3082,6 @@ void ra2_sdl_host_options(bool app, bool fullscreen, void (*on_quit)())
     // screen at start: app_mode.hpp game_resolution).
 #if defined(__APPLE__)
     widescreen = app && !SDL_HasScreenKeyboardSupport();     // the Mac app (Windows keeps its modes)
-#elif defined(__linux__)
-    // Linux (lane L7): a desktop window the player sizes, as on the Mac.
-    widescreen = app && !SDL_HasScreenKeyboardSupport();
 #endif
     want_fullscreen = fullscreen;
     before_exit = on_quit;
