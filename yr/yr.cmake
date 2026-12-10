@@ -355,8 +355,12 @@ add_test(NAME yr-native-original-layouts COMMAND "${Python3_EXECUTABLE}" -B "${C
          ${ra2_original_layouts_target} --check)
 # ctest yr-native-member-aliases (lane Y15): yr/data/member_aliases.tsv (gamemd.exe globals inside a defined
 # object, bound to its members) is what this build's layouts and undefined globals give.
+set(ra2_yr_member_aliases_target "")
+if(ra2_yr_linux)
+  set(ra2_yr_member_aliases_target --target linux)   # ELF names; this build's offsets must be offset_win64
+endif()
 add_test(NAME yr-native-member-aliases COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/yr/tools/yr_member_aliases.py"
-         --build "${CMAKE_CURRENT_BINARY_DIR}" --check)
+         --build "${CMAKE_CURRENT_BINARY_DIR}" ${ra2_yr_member_aliases_target} --check)
 get_filename_component(ra2_yr_mingw_root "${RA2_NATIVE_YR_MINGW}/../.." ABSOLUTE)   # the Windows column's compiler
 set_tests_properties(yr-native-member-aliases PROPERTIES ENVIRONMENT "RA2_LLVM_MINGW=${ra2_yr_mingw_root}")
 
