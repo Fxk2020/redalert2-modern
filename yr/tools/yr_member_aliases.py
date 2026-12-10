@@ -67,7 +67,15 @@ def unit_data_symbols(objects):
     for batch in host_tools.batches(nm, objects, 300):
         text = subprocess.run(nm + batch, capture_output=True, text=True).stdout
         for line in text.splitlines():
-            path, _, rest = line.rpartition(': ')
+            # The path's separator depends on nm: llvm-nm and macOS's write "<path>: <value> <type> <name>",
+            # GNU binutils on Linux writes "<path>:<value> <type> <name>" with no space (measured on this
+            # machine: ".../wave.cpp.o:0000000000000000 W __clang_call_terminate"). Splitting on ": " alone
+            # left the path empty, so every symbol's object came out as '' and the unit resolved to the
+            # units directory itself (IsADirectoryError). Both spellings are accepted here.
+            path, sep, rest = line.rpartition(': ')
+            if not sep:
+                path, _, rest = line.rpartition(':')
+                rest = rest.strip()
             parts = rest.split()
             if len(parts) == 3 and parts[1] in 'SDBC':
                 out.setdefault(parts[2], path)
