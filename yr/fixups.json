@@ -1889,6 +1889,24 @@
    "old": "\tAllowHiResModes = INI_RA2MD.Get_Bool(\"Video\", \"AllowHiResModes\", AllowHiResModes);\n",
    "new": "\tAllowHiResModes = INI_RA2MD.Get_Bool(\"Video\", \"AllowHiResModes\", AllowHiResModes);\n\tAllowHiResModes = true;   /* NATIVE (lane P100): every mode the port lists, for the session */\n",
    "why": "Native addition (lane P100, codex1's real-PC check of 0.1.1, 2026-12-03; not original behaviour): the Options dialog's Set Game Resolution lists modes wider than 1024 or taller than 768 only with RA2MD.INI's [Video] AllowHiResModes (the Options dialog's mode list in mainopt.cpp, as the original). On Windows (and the Mac with widescreen off) the port's driver offers 12 modes (lane P99: the usual 16:9 and 16:10 ones) but only 640x480, 800x600 and 1024x768 reached the list unless the player's INI set the key. Set for the session after the settings are read, on every platform; Save_Settings never writes the key, so the player's INI is untouched."
-  }
- ]
+  },
+{
+ "file": "src/dsurface.cpp",
+ "old": "void * DSurface::Lock(Point2D point) const\n{\n",
+ "new": "extern HANDLE DAT_00B78168;   /* the mouse thread's MouseMutex (wwmous.cpp) */\n// NATIVE (RA2's lane C23, carried over for issue 16): a primary surface's Lock/Unlock bookkeeping runs under the mouse mutex.\nstruct YR_Primary_Lock_Guard {\n\tHANDLE mutex;\n\texplicit YR_Primary_Lock_Guard(bool primary) : mutex(primary ? DAT_00B78168 : NULL) {\n\t\tif (mutex != NULL && WaitForSingleObject(mutex, INFINITE) != WAIT_OBJECT_0) mutex = NULL;\n\t}\n\t~YR_Primary_Lock_Guard() { if (mutex != NULL) ReleaseMutex(mutex); }\n};\nstatic const bool YR_Primary_Lock_On = getenv(\"RA2_NATIVE_TEST_NO_SURFACE_LOCK\") == NULL;   /* off: the A/B test */\n// Test scaffolding (issue 16): the screen surface's lock count, which should be 0 between frames.\nstruct YR_Lock_Peek : DSurface { static int Of(XSurface const * s) { return s->*(&YR_Lock_Peek::LockCount); } };\nextern Surface * VisibleSurface;\nextern \"C\" int yr_primary_lock_count(void) { return VisibleSurface != NULL ? YR_Lock_Peek::Of((XSurface const *)VisibleSurface) : -1; }\n\nvoid * DSurface::Lock(Point2D point) const\n{\n\tYR_Primary_Lock_Guard guard(IsPrimary && YR_Primary_Lock_On);   /* native (issue 16) */\n",
+ "why": "Issue 16 (a Mac crash in WWMouseClass::Save_Background's blit with the cursor moving, and a frozen picture): Red Alert 2's lane C23 rows, never carried over to Yuri's Revenge. The mouse thread locks and blits the primary surface while the main thread locks it for its own copies; LockCount and LockPtr are plain fields, so one thread can take LockPtr just as the other's last Unlock sets it to null (the crash), or a lost LockCount decrement leaves the primary locked for good and nothing is presented again (the freeze). In the original DirectDraw's lock serialises the two threads. Natively a primary surface's Lock and Unlock run under the mouse mutex (recursive in the port). RA2_NATIVE_TEST_NO_SURFACE_LOCK=1 turns the guard off, for an A/B. This row: DSurface::Lock."
+},
+{
+ "file": "src/dsurface.cpp",
+ "old": "bool DSurface::Unlock(void) const\n{\n",
+ "new": "bool DSurface::Unlock(void) const\n{\n\tYR_Primary_Lock_Guard guard(IsPrimary && YR_Primary_Lock_On);   /* native (issue 16) */\n",
+ "why": "Issue 16: as DSurface::Lock, DSurface::Unlock under the mouse mutex for a primary surface."
+},
+{
+ "file": "src/wwmous.cpp",
+ "old": "extern MouseThreadInfo DAT_00B78138;\n",
+ "new": "extern MouseThreadInfo DAT_00B78138;\n// Test scaffolding (issue 16; RA2's link/app_hooks.cpp twin): RA2_NATIVE_TEST_CURSOR_JITTER asks for the mouse thread's\n// turns every millisecond instead of every 16 (port/src/user32.cpp calls this; its weak default does nothing).\nextern \"C\" void ra2_native_test_mouse_delay(int ms) { DAT_00B78138.Delay = ms; }\n",
+ "why": "Issue 16's stress test: RA2_NATIVE_TEST_CURSOR_JITTER's fast mouse thread reached Red Alert 2 only (its app hooks define ra2_native_test_mouse_delay); Yuri's Revenge's mouse thread kept its 16 ms turns, which makes the surface-lock race far rarer in a test. Test runs only: nothing calls it without the switch."
+}
+]
 }
