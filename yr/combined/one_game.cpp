@@ -438,8 +438,9 @@ int main(int argc, char **argv)
         if (args[i] && !strcmp(args[i], "--data-dir") && args[i + 1]) data_dir = args[i + 1];
     if (data_dir.empty() && persist) data_dir = read_setting("data_dir");
     const char *launcher_env = getenv("RA2_NATIVE_LAUNCHER");
+    const char *input_script = getenv("RA2_NATIVE_INPUT_SCRIPT");     // a harness's
     bool show_launcher = launcher_forced ||
-        (game < 0 && !test_run && scripts.empty() && !(launcher_env && !strcmp(launcher_env, "0")) &&
+        (game < 0 && !test_run && scripts.empty() && !(input_script && *input_script) && !(launcher_env && !strcmp(launcher_env, "0")) &&
          (launched_as_app() || (launcher_env && !strcmp(launcher_env, "1"))));
     if (show_launcher && !launcher_forced && persist && read_setting("launcher") == "0") {
         // "Start the game directly next time": the game chosen last, while its files are there.

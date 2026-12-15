@@ -7,8 +7,9 @@ function by function, here compiled by modern clang for arm64 on an SDL3 platfor
 Rosetta or original code runs.
 
 **You need your own copy of the game.** Nothing of the game is in this repository or in the apps it builds: no
-executables, mix files, movies, maps, tables or saves. The apps ask for your installed Red Alert 2 folder the
-first time they start (the Mac: a folder; iPhone/iPad: the Files picker, copied once into the app) and read the
+executables, mix files, movies, maps, tables or saves. The apps open with a launcher (Red Alert 2 or Yuri's Revenge, the game folder,
+an option to skip it next time) that asks for your installed Red Alert 2 folder the first time (the Mac and Windows:
+a folder; iPhone/iPad: the Files picker, copied once into the app) and read the
 game's files and the data the original executables store from your own `game.exe` (and `gamemd.exe` for Yuri's Revenge)
 at run time. Supported
 `game.exe` builds are listed in `port/include/ra2port/game_builds.hpp` (the base 1.006 executable of 4,485,392
@@ -23,7 +24,7 @@ bytes, and copies whose data is unchanged, such as the signed 4,489,184-byte no-
 | `vendor/ra2-rebuild/` | the rebuild's `src/` and `include/` at a pinned commit of redalert2-decomp, unchanged, with its `LICENSE.md`, `adopted.csv` (per-file origin), `symbols.tsv` (names and addresses) and `PIN` (commit and SHA-256 of every file) |
 | `ra2/` | the Red Alert 2 build on that tree: the generator (`tools/ra2_units.py`), the clang fixups (`fixups.json`, each with its VC6 meaning), native glue for what the rebuild carries neither exact nor as a draft (`glue/`), data binding, the checks (`tests/`) and `ra2.cmake` |
 | `port/` | the platform seams: Win32, DirectDraw, DirectSound, Winsock, OLE and the VC6 C runtime the game imports, on POSIX and SDL3 |
-| `platform/` | the SDL host (window, input, touch, the first-run setup, the Enhancements page); `platform/win` is the Windows host (built by `./build.sh windows`, `yr-windows` and `windows-one`; played on Windows 10/11) |
+| `platform/` | the SDL host (window, input, touch, the first-run setup, the combined app's launcher `platform/sdl/launcher.cpp`, the Enhancements page); `platform/win` is the Windows host (built by `./build.sh windows`, `yr-windows` and `windows-one`; played on Windows 10/11) |
 | `vendor/ra2-decomp/`, `vendor/tibsun/` | the Yuri's Revenge tree (gibbo101/ra2-decomp) and the TibSun headers it falls back on, at pinned commits, unchanged, each with its `PIN` (`tools/update_yr_vendor.sh`) |
 | `yr/` | the Yuri's Revenge port on that tree (`yr.cmake`: generated units, `fixups.json`, `glue/`, data binding, `tests/`), which uses none of Red Alert 2's game code, and the combined app (`combined.cmake`, `combined/`: both games behind one thin host, a toggle in each main menu); also the SDK headers and tools the Red Alert 2 build shares. Notes: `docs/yr-port-notes.md` |
 | `cmake/` | the Windows cross-build (llvm-mingw toolchain file, `windows.cmake`) |
