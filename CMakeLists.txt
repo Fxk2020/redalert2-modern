@@ -6,7 +6,7 @@
 #   cmake -S . -B build/mac -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/mac
 #   ctest --test-dir build/mac -L ra2-quick             (the played checks need RA2_DATA_DIR: the user's game)
 cmake_minimum_required(VERSION 3.24)
-project(redalert2_modern VERSION 0.1.4 LANGUAGES C CXX ASM)
+project(redalert2_modern VERSION 0.1.5 LANGUAGES C CXX ASM)
 if(APPLE)
   # The host's Apple services (platform/sdl/host_apple.mm). Before SDL's directory, so it sees the language.
   enable_language(OBJCXX)
