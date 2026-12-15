@@ -1927,6 +1927,24 @@
    "old": "\tDAT_00B04A20.X = RadOffX;\n\tDAT_00B04A20.Y = RadIHeight;\n\tDAT_00B04A20.Width = RadPWidth;\n\tDAT_00B04A30 = 223;",
    "new": "\t/* NATIVE (the minimap that took no click, 2026-12-09): the original's four stores land on\n\t   RadarClass::RadarButton itself. RTacticalClass is at 0x00B04A10, its X at +0x0C (written by\n\t   Init_For_House), and Y, Width, Height at +0x10, +0x14, +0x18 with Flags at +0x20; the stores\n\t   here are 0x00B04A20, 0x00B04A24, 0x00B04A28 (Y = RadOffX, Width = RadIHeight, Height =\n\t   RadPWidth) and 0x00B04A30 (Flags = 0xDF). The decompiler read that memory as two unrelated\n\t   globals, a Rect and an int, so this tree assigned a Rect nothing reads and left the gadget\n\t   no size at all. Extract_Gadget_At (gadget.cpp) builds a Rect from X, Y, Width and Height and\n\t   tests Is_Point_Within, and a zero-area rectangle holds no point, so no press, release or\n\t   hover on the radar ever reached RTacticalClass::Action: the minimap was inert (no click to\n\t   recentre the view, no right-click order). The values are the original's own; the flags are\n\t   LEFTPRESS|LEFTHELD|LEFTRELEASE|LEFTUP|RIGHTPRESS|RIGHTRELEASE|RIGHTUP, as Red Alert 2's\n\t   RadarClass::One_Time sets them. X is left to Reposition_Sidebar, which sets it already with\n\t   the widescreen sidebar's offset (see Yr_Sidebar_X); setting it here as well would drop that\n\t   offset. */\n\tRadarButton.Y = RadOffX;\n\tRadarButton.Width = RadIHeight;\n\tRadarButton.Height = RadPWidth;\n\tRadarButton.Set_Flags(0xDF);",
    "why": "The YR minimap takes no click: the radar's click gadget is added to the button list with a zero-width, zero-height rectangle, so Extract_Gadget_At never selects it and RTacticalClass::Action never runs -- verified in the owner's gamemd.exe 1.001, where the same stores write RadarButton's Y, Width, Height and Flags directly and the decompiler split them into a phantom Rect (DAT_00B04A20) and int (DAT_00B04A30) that nothing reads. Restores the original's gadget geometry and flags. Red Alert 2's rebuild tree sets the same fields by name (src/radar.cpp One_Time), which is why its minimap works."
-  }
- ]
+  },
+{
+ "file": "src/dsurface.cpp",
+ "old": "void * DSurface::Lock(Point2D point) const\n{\n",
+ "new": "extern HANDLE DAT_00B78168;   /* the mouse thread's MouseMutex (wwmous.cpp) */\n// NATIVE (RA2's lane C23, carried over for issue 16): a primary surface's Lock/Unlock bookkeeping runs under the mouse mutex.\nstruct YR_Primary_Lock_Guard {\n\tHANDLE mutex;\n\texplicit YR_Primary_Lock_Guard(bool primary) : mutex(primary ? DAT_00B78168 : NULL) {\n\t\tif (mutex != NULL && WaitForSingleObject(mutex, INFINITE) != WAIT_OBJECT_0) mutex = NULL;\n\t}\n\t~YR_Primary_Lock_Guard() { if (mutex != NULL) ReleaseMutex(mutex); }\n};\nstatic const bool YR_Primary_Lock_On = getenv(\"RA2_NATIVE_TEST_NO_SURFACE_LOCK\") == NULL;   /* off: the A/B test */\n// Test scaffolding (issue 16): the screen surface's lock count, which should be 0 between frames.\nstruct YR_Lock_Peek : DSurface { static int Of(XSurface const * s) { return s->*(&YR_Lock_Peek::LockCount); } };\nextern Surface * VisibleSurface;\nextern \"C\" int yr_primary_lock_count(void) { return VisibleSurface != NULL ? YR_Lock_Peek::Of((XSurface const *)VisibleSurface) : -1; }\n\nvoid * DSurface::Lock(Point2D point) const\n{\n\tYR_Primary_Lock_Guard guard(IsPrimary && YR_Primary_Lock_On);   /* native (issue 16) */\n",
+ "why": "Issue 16 (a Mac crash in WWMouseClass::Save_Background's blit with the cursor moving, and a frozen picture): Red Alert 2's lane C23 rows, never carried over to Yuri's Revenge. The mouse thread locks and blits the primary surface while the main thread locks it for its own copies; LockCount and LockPtr are plain fields, so one thread can take LockPtr just as the other's last Unlock sets it to null (the crash), or a lost LockCount decrement leaves the primary locked for good and nothing is presented again (the freeze). In the original DirectDraw's lock serialises the two threads. Natively a primary surface's Lock and Unlock run under the mouse mutex (recursive in the port). RA2_NATIVE_TEST_NO_SURFACE_LOCK=1 turns the guard off, for an A/B. This row: DSurface::Lock."
+},
+{
+ "file": "src/dsurface.cpp",
+ "old": "bool DSurface::Unlock(void) const\n{\n",
+ "new": "bool DSurface::Unlock(void) const\n{\n\tYR_Primary_Lock_Guard guard(IsPrimary && YR_Primary_Lock_On);   /* native (issue 16) */\n",
+ "why": "Issue 16: as DSurface::Lock, DSurface::Unlock under the mouse mutex for a primary surface."
+},
+{
+ "file": "src/wwmous.cpp",
+ "old": "extern MouseThreadInfo DAT_00B78138;\n",
+ "new": "extern MouseThreadInfo DAT_00B78138;\n// Test scaffolding (issue 16; RA2's link/app_hooks.cpp twin): RA2_NATIVE_TEST_CURSOR_JITTER asks for the mouse thread's\n// turns every millisecond instead of every 16 (port/src/user32.cpp calls this; its weak default does nothing).\nextern \"C\" void ra2_native_test_mouse_delay(int ms) { DAT_00B78138.Delay = ms; }\n",
+ "why": "Issue 16's stress test: RA2_NATIVE_TEST_CURSOR_JITTER's fast mouse thread reached Red Alert 2 only (its app hooks define ra2_native_test_mouse_delay); Yuri's Revenge's mouse thread kept its 16 ms turns, which makes the surface-lock race far rarer in a test. Test runs only: nothing calls it without the switch."
+}
+]
 }

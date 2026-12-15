@@ -1065,10 +1065,28 @@ short GetKeyState(int vk) { return (vk >= 0 && vk < 256 && key_state[vk]) ? (sho
 extern "C" __attribute__((weak)) void ra2_native_test_mouse_delay(int) {}
 static const bool cursor_jitter = getenv("RA2_NATIVE_TEST_CURSOR_JITTER") != nullptr;
 static std::atomic<int> cursor_jitter_reads{0};
+// RA2_NATIVE_TEST_CURSOR_EDGES=1 (test scaffolding, issue 16: a crash with the cursor on the screen's last
+// column or row): the cursor walks the screen's outermost pixels, a step of 7 a read, all four sides in turn.
+static const bool cursor_edges = getenv("RA2_NATIVE_TEST_CURSOR_EDGES") != nullptr;
+static std::atomic<int> cursor_edge_reads{0};
+static POINT cursor_on_edge(void)
+{
+    int w = screen_width > 1 ? screen_width : 2, h = screen_height > 1 ? screen_height : 2;
+    int k = cursor_edge_reads.fetch_add(1) * 7;
+    int perimeter = 2 * (w - 1) + 2 * (h - 1);
+    k %= perimeter;
+    if (k < w - 1) return POINT{k, h - 1};                      // bottom row, left to right
+    k -= w - 1;
+    if (k < h - 1) return POINT{w - 1, h - 1 - k};              // right column, upwards
+    k -= h - 1;
+    if (k < w - 1) return POINT{w - 1 - k, 0};                  // top row, right to left
+    k -= w - 1;
+    return POINT{0, k};                                         // left column, downwards
+}
 BOOL GetCursorPos(POINT *p)
 {
     if (p) {
-        *p = cursor;
+        *p = cursor_edges ? cursor_on_edge() : cursor;
         if (cursor_jitter) {
             int k = cursor_jitter_reads.fetch_add(1);
             if (k % 64 == 0) ra2_native_test_mouse_delay(1);   // again now and then: Start_Mouse_Thread sets 16
