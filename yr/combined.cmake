@@ -18,6 +18,15 @@ set(ra2_engine_ra2_alias_list "${RB_GEN}/alias_list.txt")
 
 set(ra2_engine_link_options "LINKER:-exported_symbol,_ra2_engine_main")
 
+# The thin host's launcher (lane P106, issue #9): the screen before either game, in each thin host
+# (ra2yr-native, RA2.exe, ra2yr-one); it reads the game folder with the setup's checks (game_files.hpp,
+# ra2port/game_builds.hpp).
+set(ra2_launcher_sources "${CMAKE_CURRENT_SOURCE_DIR}/platform/sdl/launcher.cpp")
+function(ra2_thin_host_launcher target)
+  target_sources(${target} PRIVATE ${ra2_launcher_sources})
+  target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/include" "${CMAKE_CURRENT_SOURCE_DIR}/platform/sdl")
+endfunction()
+
 # Each game's SDL host compiled as an engine (main.cpp's main becomes ra2_engine_main). The Apple
 # host services (host_apple.mm) are compiled once, outside the engines (lane Y9): ra2yr-one links
 # that one copy with the thin host and both engines call it (its Objective-C classes are global in
@@ -71,6 +80,7 @@ if(WIN32)
       add_executable(${host} "${CMAKE_CURRENT_SOURCE_DIR}/yr/combined/one_game.cpp")
     endif()
     target_link_libraries(${host} PRIVATE SDL3::SDL3)
+    ra2_thin_host_launcher(${host})
     target_link_options(${host} PRIVATE "LINKER:--stack,8388608")   # the games run on its main thread
     add_dependencies(${host} ra2-engine yr-engine)
   endforeach()
@@ -121,8 +131,17 @@ add_dependencies(yr-engine yr-native)
 # The thin host: the process, SDL, the window and the swap; the engines beside it.
 add_executable(ra2yr-native "${CMAKE_CURRENT_SOURCE_DIR}/yr/combined/one_game.cpp")
 target_link_libraries(ra2yr-native PRIVATE SDL3::SDL3)
+ra2_thin_host_launcher(ra2yr-native)
 add_dependencies(ra2yr-native ra2-engine yr-engine)
 
+# ctest one-game-launcher (lane P106, issue #9): the launcher before either game (yr/tests/launcher.py): shown as the
+# app, Yuri's Revenge greyed without its files, "start directly next time" skipping it, --game and test runs skipping
+# it, the folder chosen and refused; with the installed game, Red Alert 2 started from it on its window. Needs no game
+# for the other cases.
+add_test(NAME one-game-launcher COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/yr/tests/launcher.py"
+         --binary $<TARGET_FILE:ra2yr-native> --data-dir "${RA2_NATIVE_YR_DATA_DIR}"
+         --game-exe "${RA2_NATIVE_CENSUS_GAME_EXE}" --work "${CMAKE_CURRENT_BINARY_DIR}/one-game-launcher")
+set_tests_properties(one-game-launcher PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
 # ctest one-game-toggle (lane Y5): start -> the RA2 main menu -> toggle -> the YR main menu (no
 # start-up movie) -> toggle -> the RA2 main menu, then a skirmish started in each game after a
 # swap; the selection kept in the settings; no game process left (yr/tests/one_game_toggle.py).
@@ -224,6 +243,7 @@ if(RA2_NATIVE_ONE_EXECUTABLE)
   set_source_files_properties(${ra2_one_engine_objects} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
   add_executable(ra2yr-one "${CMAKE_CURRENT_SOURCE_DIR}/yr/combined/one_game.cpp" ${ra2_engine_hostos} ${ra2_one_engine_objects})
   target_compile_definitions(ra2yr-one PRIVATE RA2_NATIVE_ONE_EXECUTABLE=1)
+  ra2_thin_host_launcher(ra2yr-one)
   target_link_libraries(ra2yr-one PRIVATE SDL3::SDL3 ${ra2_host_frameworks})
   if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     # The iOS app (build-ios.command, the default since lane Y9): it replaces the Red Alert 2 app,

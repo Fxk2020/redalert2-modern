@@ -691,9 +691,16 @@ int main(int argc, char **argv)
         // the process then ends here, as the Outpost 2 port's Exit does (its callbacks
         // return SDL_APP_SUCCESS and SDL ends the app). exit() runs the atexit handlers
         // (save_app_settings). The Mac's main returns and the process ends as before.
+#ifdef RA2_NATIVE_ENGINE
+        // The combined app (lane P106): the thin host goes back to its launcher.
+        fprintf(stderr, "app: WinMain returned %d: back to the launcher\n", code);
+        fflush(stderr);
+        return code;
+#else
         fprintf(stderr, "app: WinMain returned %d: exit\n", code);
         fflush(stderr);
         exit(code);
+#endif
 #endif
         return code;
     }
