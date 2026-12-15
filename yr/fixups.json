@@ -1686,6 +1686,12 @@
    "why": "Lane P44 (AddressSanitizer): FUN_004E45A0 adds the colour combo's rows with message 0x4C2, whose handler reads its string as wide characters. gamemd.exe pushes 0x00822B78, \"ab\" with the two zero bytes of the string pool's padding, read as one wide character (0x6261) and a wide NUL; the native literal is three bytes, so the read took one byte of the next string. The fourth zero is the original's."
   },
   {
+   "file": "src/object.cpp",
+   "old": "\t\tSwizzle_Pointer((void **)&unknown_18);",
+   "new": "\t\tif (unknown_18 != 0) Swizzle_Pointer((void **)&unknown_18);   /* NATIVE: a 4-byte int here, swizzled as a pointer; see this row's why */",
+   "why": "The YR twin of the RA2 tree's lane P4 (ra2/fixups.json, 'src/object.cpp', ObjectClass::Load 0x005D4760; here GAMEMD 0x005F5E80). AbstractClass +0x18 is a 4-byte int natively, and ObjectClass::Load swizzles it as a pointer, so Swizzle reads the int and the LONG RefCount after it as one 8-byte id. With unknown_18 = 0 and RefCount = 2 that id is 0x200000000, which matches no object, and SwizzleManagerClass::Reset raises SIGFPE: 'swizzle: unmatched id 0x200000000 ... field in ... (+0x28)'. Reported as meastes/redalert2-modern#10 by wormeyman on a Soviet 01 save made by this build; reproduced here on the owner's SAVE5410.SAV, 8 unmatched fields at +0x28, signal 8 at pthread_kill. The original swizzles ObjectClass +0x18 as a pointer (gamemd.exe 0x005F5EBE, lea ecx,[esi+0x18], the fourth of the five Swizzle calls beside Next/Tag/AttachedBomb/Parachute), so the field is pointer-sized there and the decompiler typed it int. The original's Swizzle of a null pointer returns S_OK without adding a request, so skipping the call for 0 keeps its behaviour exactly; no code stores a non-zero value there (abstract.cpp's constructor initialises it to 0 and nothing else writes AbstractClass::unknown_18; the unknown_18 in ebolt.cpp is EBoltClass's own field). This is the shape lane P4 chose for RA2 on 2026-12-08, and RA2 has carried it since."
+  },
+  {
    "file": "src/objtype.cpp",
    "old": "_makepath(fullname, NULL, NULL, GraphicName, Theaters[Scen->Theater].Suffix);",
    "new": "_makepath(fullname, NULL, NULL, GraphicName, Scen->Theater == THEATER_NONE ? \"@\" : Theaters[Scen->Theater].Suffix);",
