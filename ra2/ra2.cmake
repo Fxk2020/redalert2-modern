@@ -288,7 +288,7 @@ enable_testing()
 add_test(NAME ra2-native-original-layouts COMMAND "${RB_PYTHON3}" -B "${RB_DIR}/tools/ra2_original_layouts.py" --gen "${RB_GEN}"
          --out "${CMAKE_CURRENT_BINARY_DIR}/rb_original_layouts_check.cpp" --check)
 set_tests_properties(ra2-native-original-layouts PROPERTIES LABELS ra2-quick TIMEOUT 600)
-foreach(rb_route skirmish soak exit audio save resave reload original combat combatsave production tankdamage)
+foreach(rb_route skirmish randmap soak exit audio save resave reload original combat combatsave production tankdamage)
   set(rb_test ra2-native-${rb_route})
   if(rb_route STREQUAL "exit")
     set(rb_test ra2-native-exit-route)
