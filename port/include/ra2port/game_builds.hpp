@@ -131,8 +131,17 @@ enum class Kind { target, same_data, other };
 // two nops, as in the user's installation) are the same build: the section hashes are taken with
 // that change put back. Nothing else of the file is read.
 enum class Game { ra2, yr };
+// .text carries no hash, as in the Red Alert 2 table (kTargetSections below): the port reads the data
+// sections and never the code (original_image.cpp returns nullptr for an executable section), so a build
+// whose .rdata/.data/.rsrc are the target's is read even when its code was compiled differently. The
+// official 1.001 patch was a full rebuild -- retail 1.000 and patched 1.001 share not one 4 KiB block of
+// .text (3,778,500 of 4,059,136 bytes differ) -- so pinning it accepted exactly one compilation that no
+// pressing in circulation carries: every Internet Archive dump of the retail disc is byte-identical
+// (ISO SHA-256 4091d777..., gamemd.exe 3c27d0a3...), and all of them are patched to .text 8b77a8f8...
+// The accepted 9468a34a... was never reproduced by patching. The layout is still checked in full (the
+// four sections' sizes and addresses) and the three data sections by hash, which is what the port reads.
 const SectionSig kYrSections[4] = {
-    {".text", 0x1000, 0x3df38d, 0x1000, 0x3e0000, "9468a34ae8a46235cfadac32fa8c14aff8be97e89ed4a92cd17c1245c1c16199"},
+    {".text", 0x1000, 0x3df38d, 0x1000, 0x3e0000, nullptr},
     {".rdata", 0x3e1000, 0x30074, 0x3e1000, 0x31000, "efce5b84ebf6fbb2dce20c3a065b35c5681e41fdd5185b10fcde17d21974d2d7"},
     {".data", 0x412000, 0x367be4, 0x412000, 0x6c000, "c67eaa0fffa56fe7f2ef2eaaccfd1e1c7e0b5078cc36666a9c674323d7d5d465"},
     {".rsrc", 0x77a000, 0x18128, 0x47e000, 0x19000, "02259fd60cbdbd5b7526e51618f4f7058837bda1a4c8f3df1d93481d97a5a31b"},
