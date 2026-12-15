@@ -90,6 +90,30 @@ if(APPLE)
 elseif(WIN32)
   list(APPEND ra2_host_sources platform/win/host_win.cpp)
 endif()
+# libarchive (vendor/libarchive, BSD-2-Clause, unchanged) on the Mac and iOS: mod import reads .rar (RAR4 and RAR5)
+# with it, and a .zip its own reader cannot (platform/sdl/mod_import.cpp). Only what reading those needs is built:
+# the read core (archive, entry, string, open by file name), the RAR, RAR5 and zip readers and what they call (PPMd
+# for RAR4 and zip, BLAKE2 for RAR5's checksums, CRC-32, zip's decryption hooks; deflate is the system's zlib). No
+# writer, disk reader or writer, other format, stream filter or external-program filter. Compiled into the host's
+# own sources, so each engine that carries the host carries it; its config.h is platform/sdl/libarchive/config.h.
+if(APPLE)
+  set(ra2_libarchive_sources
+    archive_acl.c archive_check_magic.c archive_entry.c archive_entry_sparse.c archive_entry_xattr.c archive_rb.c
+    archive_read.c archive_read_add_passphrase.c archive_read_open_filename.c archive_string.c
+    archive_string_sprintf.c archive_time.c archive_util.c archive_virtual.c
+    archive_read_support_format_rar.c archive_read_support_format_rar5.c archive_read_support_format_zip.c
+    archive_ppmd7.c archive_ppmd8.c archive_blake2s_ref.c archive_blake2sp_ref.c archive_crc32.c archive_cryptor.c
+    archive_hmac.c)
+  list(TRANSFORM ra2_libarchive_sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/vendor/libarchive/libarchive/")
+  set_source_files_properties(${ra2_libarchive_sources} PROPERTIES
+    COMPILE_DEFINITIONS "HAVE_CONFIG_H;LIBARCHIVE_STATIC"
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/platform/sdl/libarchive;${CMAKE_CURRENT_SOURCE_DIR}/vendor/libarchive/libarchive"
+    COMPILE_OPTIONS "-w")
+  list(APPEND ra2_host_sources ${ra2_libarchive_sources})
+  set_source_files_properties(platform/sdl/mod_import.cpp PROPERTIES
+    COMPILE_DEFINITIONS "RA2_HAVE_LIBARCHIVE=1;LIBARCHIVE_STATIC"
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/vendor/libarchive/libarchive")
+endif()
 add_library(ra2_host_objs OBJECT ${ra2_host_sources})
 target_link_libraries(ra2_host_objs PRIVATE SDL3::SDL3 ra2_port)
 target_compile_definitions(ra2_host_objs PRIVATE RA2_NATIVE_GAME=1)
@@ -193,6 +217,11 @@ if(RA2_NATIVE_YR)
       configure_file("${RA2_SDL_SOURCE}/LICENSE.txt" "${sdl_licence}" COPYONLY)
       target_sources(${target} PRIVATE "${sdl_licence}")
       set_source_files_properties("${sdl_licence}" PROPERTIES MACOSX_PACKAGE_LOCATION "licenses")
+      # libarchive's (vendor/libarchive: BSD-2-Clause asks its notice with the binary) beside it.
+      set(libarchive_licence "${dir}/libarchive-COPYING.txt")
+      configure_file("${CMAKE_CURRENT_SOURCE_DIR}/vendor/libarchive/COPYING" "${libarchive_licence}" COPYONLY)
+      target_sources(${target} PRIVATE "${libarchive_licence}")
+      set_source_files_properties("${libarchive_licence}" PROPERTIES MACOSX_PACKAGE_LOCATION "licenses")
       set_target_properties(${target} PROPERTIES
         MACOSX_BUNDLE TRUE
         OUTPUT_NAME ${exe}
@@ -246,3 +275,15 @@ set_tests_properties(commander-select PROPERTIES LABELS "ra2-quick;static")
 # Lane P75: place_legal aims by the footprint YR's step server reports (Allied 4's 2x2 robot control centre never placed).
 add_test(NAME commander-place COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/commander_place.py")
 set_tests_properties(commander-place PROPERTIES LABELS "ra2-quick;static")
+# Mod import (platform/sdl/mod_import.cpp, Mac): a .zip and a RAR4 and RAR5 .rar put in a Mods folder come out
+# as folders, names kept inside it, links skipped (tests/mod_import.py; mod-import-check is built by the first test).
+if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  add_executable(mod-import-check EXCLUDE_FROM_ALL tests/mod_import_check.cpp platform/sdl/mod_import.cpp
+                 ${ra2_libarchive_sources})
+  target_link_libraries(mod-import-check PRIVATE z)
+  add_test(NAME mod-import-build COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target mod-import-check)
+  set_tests_properties(mod-import-build PROPERTIES FIXTURES_SETUP mod_import LABELS "ra2-quick;static")
+  add_test(NAME mod-import COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/mod_import.py"
+           "$<TARGET_FILE:mod-import-check>")
+  set_tests_properties(mod-import PROPERTIES FIXTURES_REQUIRED mod_import LABELS "ra2-quick;static")
+endif()
