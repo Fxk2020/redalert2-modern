@@ -125,21 +125,18 @@ const SectionSig kSteamSections[4] = {
 
 enum class Kind { target, same_data, other };
 
-// The native Yuri's Revenge game (lane Y2; native/yr): gamemd.exe 1.001, recognised by its code
-// and data sections (ra2-decomp's target build). The retail copy with the official patch and
+// The native Yuri's Revenge game (lane Y2; native/yr): gamemd.exe 1.001, recognised by its section
+// table and data sections (ra2-decomp's target build; .text is not read, so not pinned: PR #6). The retail copy with the official patch and
 // copies that carry an installer overlay or a two-byte no-CD change (the jz at 0x0052F949 made
 // two nops, as in the user's installation) are the same build: the section hashes are taken with
 // that change put back. Nothing else of the file is read.
 enum class Game { ra2, yr };
 // .text carries no hash, as in the Red Alert 2 table (kTargetSections below): the port reads the data
 // sections and never the code (original_image.cpp returns nullptr for an executable section), so a build
-// whose .rdata/.data/.rsrc are the target's is read even when its code was compiled differently. The
-// official 1.001 patch was a full rebuild -- retail 1.000 and patched 1.001 share not one 4 KiB block of
-// .text (3,778,500 of 4,059,136 bytes differ) -- so pinning it accepted exactly one compilation that no
-// pressing in circulation carries: every Internet Archive dump of the retail disc is byte-identical
-// (ISO SHA-256 4091d777..., gamemd.exe 3c27d0a3...), and all of them are patched to .text 8b77a8f8...
-// The accepted 9468a34a... was never reproduced by patching. The layout is still checked in full (the
-// four sections' sizes and addresses) and the three data sections by hash, which is what the port reads.
+// whose .rdata/.data/.rsrc are the target's is read even when its code differs. A retail disc patched to
+// 1.001 has the target's data sections but a different .text (3,778,500 of 4,059,136 bytes differ), so
+// pinning .text refused it (PR #6). The layout is still checked in full (the four sections' sizes and
+// addresses) and the three data sections by hash, which is what the port reads.
 const SectionSig kYrSections[4] = {
     {".text", 0x1000, 0x3df38d, 0x1000, 0x3e0000, nullptr},
     {".rdata", 0x3e1000, 0x30074, 0x3e1000, 0x31000, "efce5b84ebf6fbb2dce20c3a065b35c5681e41fdd5185b10fcde17d21974d2d7"},

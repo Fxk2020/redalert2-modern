@@ -124,7 +124,8 @@ if(RA2_NATIVE_YR)
   # ElectricBolt->~EBolt(), and the bolt stays in EBoltArray). clang 23 drops a destructor's stores to its own object
   # (-flifetime-dse, on by default; mingw's clang 23.1.4 too), so ~EBolt no longer cleared Owner and the next frame
   # called Fire_Coord through the freed unit (yr-native-campaign-won-sov07 on the Linux build, SIGSEGV at 0 in
-  # EBolt::FUN_004C2830). Keep those stores where the compiler has the flag.
+  # EBolt::FUN_004C2830). Keep those stores where the compiler has the flag (the YR units; the RA2 units take
+  # theirs from ra2/tools/ra2_probe.py).
   include(CheckCXXCompilerFlag)
   check_cxx_compiler_flag(-fno-lifetime-dse RA2_HAS_NO_LIFETIME_DSE)
   if(RA2_HAS_NO_LIFETIME_DSE)
