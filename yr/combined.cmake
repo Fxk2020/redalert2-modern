@@ -21,28 +21,27 @@ set(ra2_engine_link_options "LINKER:-exported_symbol,_ra2_engine_main")
 # The thin host's launcher (lane P106, issue #9): the screen before either game, in each thin host
 # (ra2yr-native, RA2.exe, ra2yr-one); it reads the game folder with the setup's checks (game_files.hpp,
 # ra2port/game_builds.hpp).
-# Round 2 (the themed launcher): its fonts and stb_truetype come from RA2_LAUNCHER_ASSETS (default
-# toolchains/launcher-assets), downloaded once like the SDL source and checked here by SHA-256
-# (cmake/launcher_assets.txt: each file's upstream and digest; tools/fetch_launcher_assets.sh fetches them). The
-# fonts are built into the thin host (launcher_fonts.c, #embed); their licences are in packaging/licenses.
-set(RA2_LAUNCHER_ASSETS "" CACHE PATH "Folder with the launcher's fonts and stb_truetype.h (cmake/launcher_assets.txt)")
+# Round 2 (the themed launcher): its fonts and stb_truetype.h are vendored in vendor/launcher-assets (round 3, the
+# user's decision: in Git, so a fresh clone builds), each file's upstream URL and SHA-256 in its PIN, checked here and by
+# tools/check_tree.py; tools/fetch_launcher_assets.sh re-pins or verifies them. RA2_LAUNCHER_ASSETS may name another
+# folder with the same files. The fonts are built into the thin host (launcher_fonts.c, #embed).
+set(RA2_LAUNCHER_ASSETS "" CACHE PATH "Folder with the launcher's fonts and stb_truetype.h (default vendor/launcher-assets)")
 set(ra2_launcher_assets "${RA2_LAUNCHER_ASSETS}")
 if(NOT ra2_launcher_assets)
-  set(ra2_launcher_assets "${CMAKE_CURRENT_SOURCE_DIR}/toolchains/launcher-assets")
+  set(ra2_launcher_assets "${CMAKE_CURRENT_SOURCE_DIR}/vendor/launcher-assets")
 endif()
-file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/launcher_assets.txt" ra2_launcher_asset_lines REGEX "^[^#]")
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/launcher-assets/PIN" ra2_launcher_asset_lines REGEX "^sha256 ")
 foreach(line IN LISTS ra2_launcher_asset_lines)
   string(REGEX MATCHALL "[^ ]+" fields "${line}")
-  list(GET fields 0 asset_name)
   list(GET fields 1 asset_sha)
+  list(GET fields 2 asset_name)
   set(asset "${ra2_launcher_assets}/${asset_name}")
   if(NOT EXISTS "${asset}")
-    message(FATAL_ERROR "The launcher's ${asset_name} is not in ${ra2_launcher_assets}: set RA2_LAUNCHER_ASSETS to the folder "
-                        "tools/fetch_launcher_assets.sh fills (README \"Building\")")
+    message(FATAL_ERROR "The launcher's ${asset_name} is not in ${ra2_launcher_assets} (vendor/launcher-assets/PIN)")
   endif()
   file(SHA256 "${asset}" got)
   if(NOT got STREQUAL asset_sha)
-    message(FATAL_ERROR "${asset} is not the pinned file (SHA-256 ${got}, expected ${asset_sha}; cmake/launcher_assets.txt)")
+    message(FATAL_ERROR "${asset} is not the pinned file (SHA-256 ${got}, expected ${asset_sha}; vendor/launcher-assets/PIN)")
   endif()
 endforeach()
 set(ra2_launcher_sources "${CMAKE_CURRENT_SOURCE_DIR}/platform/sdl/launcher.cpp"
@@ -285,8 +284,8 @@ if(RA2_NATIVE_ONE_EXECUTABLE)
     ra2_ios_app(ra2yr-one RA2YR "${RA2_ONE_BUNDLE_ID}" "RA2")   # home-screen name RA2 (lane P98)
     # The launcher fonts' licences beside SDL3's (lane P106): the fonts are built into the executable.
     foreach(licence Oxanium-OFL.txt IBMPlex-OFL.txt)
-      target_sources(ra2yr-one PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/packaging/licenses/${licence}")
-      set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/packaging/licenses/${licence}" PROPERTIES MACOSX_PACKAGE_LOCATION "licenses")
+      target_sources(ra2yr-one PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/vendor/launcher-assets/${licence}")
+      set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/vendor/launcher-assets/${licence}" PROPERTIES MACOSX_PACKAGE_LOCATION "licenses")
     endforeach()
   endif()
 endif()

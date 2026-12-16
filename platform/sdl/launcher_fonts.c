@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * The launcher's fonts (lane P106 round 2), built into the thin host from RA2_LAUNCHER_ASSETS (yr/combined.cmake,
- * their SHA-256 checked there): Oxanium Bold and SemiBold (Severin Meyer, github.com/sevmeyer/oxanium) and IBM Plex
- * Sans and Mono Regular (IBM, github.com/IBM/plex), SIL Open Font License 1.1, unmodified (their licences:
- * packaging/licenses, the app's licenses folder). C23 #embed, found through --embed-dir. */
+ * The launcher's fonts (lane P106 round 2), built into the thin host from vendor/launcher-assets (yr/combined.cmake
+ * checks their SHA-256 against its PIN): Oxanium Bold and SemiBold (Severin Meyer, github.com/sevmeyer/oxanium) and IBM Plex
+ * Sans and Mono Regular (IBM, github.com/IBM/plex), SIL Open Font License 1.1, unmodified (their licences
+ * beside them, and in the app's licenses folder). C23 #embed, found through --embed-dir. */
 #if defined(__clang__)
 #pragma clang diagnostic ignored "-Wc23-extensions"
 #endif

@@ -99,17 +99,17 @@ statically and carries its licence (`ra2/ra2.cmake`, `yr/combined.cmake`; `packa
 it); the Windows folder carries `SDL3.dll` and its licence. The LLVM exception asks no notice for the runtime in
 binary form; the release's Windows zip carries llvm-mingw's `LICENSE.TXT` anyway. Neither library is copied into Git.
 
-## The launcher's fonts and text rasteriser (lane P106)
+## Vendored launcher assets: `vendor/launcher-assets` (lane P106)
 
-The combined app's launcher (`platform/sdl/launcher.cpp`) draws its text with these, downloaded once into
-`RA2_LAUNCHER_ASSETS` by `tools/fetch_launcher_assets.sh` from the upstream repositories at the commits
-`cmake/launcher_assets.txt` pins (with each file's SHA-256, checked by `yr/combined.cmake`). None of them is copied
-into Git.
+The combined app's launcher (`platform/sdl/launcher.cpp`) draws its text with these, vendored unchanged in
+`vendor/launcher-assets` (the user's decision: in Git, so a clone builds with no extra step). Its `PIN` lists each
+file's upstream URL at a pinned commit and its SHA-256 (checked by `tools/check_tree.py` and `yr/combined.cmake`);
+`tools/fetch_launcher_assets.sh` downloads them again to re-pin, or with `--verify` compares them with upstream.
 
 | Asset | Upstream | Licence | Use |
 | --- | --- | --- | --- |
-| Oxanium Bold and SemiBold (`Oxanium-Bold.ttf`, `Oxanium-SemiBold.ttf`) | github.com/sevmeyer/oxanium, commit a8f39e0, `fonts/ttf` | SIL Open Font License 1.1 (`packaging/licenses/Oxanium-OFL.txt`) | the launcher's display text |
-| IBM Plex Sans Regular and IBM Plex Mono Regular | github.com/IBM/plex, commit ba3013d, `packages/plex-sans` and `packages/plex-mono` | SIL Open Font License 1.1, Reserved Font Name "Plex" (`packaging/licenses/IBMPlex-OFL.txt`) | the launcher's other text and the game folder's path |
+| Oxanium Bold and SemiBold (`Oxanium-Bold.ttf`, `Oxanium-SemiBold.ttf`) | github.com/sevmeyer/oxanium, commit a8f39e0, `fonts/ttf` | SIL Open Font License 1.1 (`vendor/launcher-assets/Oxanium-OFL.txt`, upstream `OFL.txt`) | the launcher's display text |
+| IBM Plex Sans Regular and IBM Plex Mono Regular | github.com/IBM/plex, commit ba3013d, `packages/plex-sans` and `packages/plex-mono` | SIL Open Font License 1.1, Reserved Font Name "Plex" (`vendor/launcher-assets/IBMPlex-OFL.txt`, upstream `LICENSE.txt`) | the launcher's other text and the game folder's path |
 | stb_truetype.h 1.28 | github.com/nothings/stb, commit 2186693 | public domain (Unlicense), or MIT: its own end notice; used under the public-domain alternative | rasterising the fonts (compiled into `platform/sdl/launcher_text.cpp`) |
 
 The four font files are built, unmodified (no subsetting or renaming), into the combined app's executable

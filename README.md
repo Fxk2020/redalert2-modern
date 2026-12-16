@@ -25,6 +25,7 @@ bytes, and copies whose data is unchanged, such as the signed 4,489,184-byte no-
 | `ra2/` | the Red Alert 2 build on that tree: the generator (`tools/ra2_units.py`), the clang fixups (`fixups.json`, each with its VC6 meaning), native glue for what the rebuild carries neither exact nor as a draft (`glue/`), data binding, the checks (`tests/`) and `ra2.cmake` |
 | `port/` | the platform seams: Win32, DirectDraw, DirectSound, Winsock, OLE and the VC6 C runtime the game imports, on POSIX and SDL3 |
 | `platform/` | the SDL host (window, input, touch, the first-run setup, the combined app's launcher `platform/sdl/launcher.cpp`, the Enhancements page); `platform/win` is the Windows host (built by `./build.sh windows`, `yr-windows` and `windows-one`; played on Windows 10/11) |
+| `vendor/launcher-assets/` | the combined app's launcher fonts (Oxanium, IBM Plex; SIL OFL 1.1, their licences beside them) and `stb_truetype.h`, unchanged, with a `PIN` (upstream URLs at pinned commits, the SHA-256 of every file; `tools/fetch_launcher_assets.sh`) |
 | `vendor/ra2-decomp/`, `vendor/tibsun/` | the Yuri's Revenge tree (gibbo101/ra2-decomp) and the TibSun headers it falls back on, at pinned commits, unchanged, each with its `PIN` (`tools/update_yr_vendor.sh`) |
 | `yr/` | the Yuri's Revenge port on that tree (`yr.cmake`: generated units, `fixups.json`, `glue/`, data binding, `tests/`), which uses none of Red Alert 2's game code, and the combined app (`combined.cmake`, `combined/`: both games behind one thin host, a toggle in each main menu); also the SDK headers and tools the Red Alert 2 build shares. Notes: `docs/yr-port-notes.md` |
 | `cmake/` | the Windows cross-build (llvm-mingw toolchain file, `windows.cmake`) |
@@ -67,10 +68,9 @@ Prerequisites (the script downloads and installs nothing):
   as `libSDL3.0.dylib` in the app's Frameworks, with the deployment target `RA2_MAC_MIN` (default 13.0), so the Mac
   app runs on macOS 13 and later (lane P98). `RA2_MAC_SDL=system` uses Homebrew's SDL3 instead (`brew install sdl3`;
   the app then needs the build Mac's macOS).
-- The combined apps (`mac-one`, `ios`, `windows-one`): the launcher's fonts (Oxanium, IBM Plex Sans and Mono; SIL OFL
-  1.1) and `stb_truetype.h`, at `RA2_LAUNCHER_ASSETS` or `toolchains/launcher-assets`. Fetch them once with
-  `tools/fetch_launcher_assets.sh` (it downloads the pinned files of `cmake/launcher_assets.txt` and checks their
-  SHA-256; the configure step checks them again). The fonts are built into the app; nothing of them is in Git.
+- Nothing to fetch for the combined apps' launcher: its fonts (Oxanium, IBM Plex Sans and Mono; SIL OFL 1.1) and
+  `stb_truetype.h` are vendored in `vendor/launcher-assets` (upstreams and digests in its `PIN`;
+  `tools/fetch_launcher_assets.sh` re-pins them or, with `--verify`, checks them against upstream).
 - Windows: llvm-mingw (above) is also the cross compiler (`cmake/llvm-mingw-x86_64.cmake`); the executables link libc++
   statically and need only Windows 10 or later. The Windows build's checks (`ctest --test-dir build/windows`, label
   `ra2-wine`, and the YR and one-game rows) run the .exe under Wine when `RA2_NATIVE_WINE` names one, else skip.

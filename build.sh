@@ -92,8 +92,8 @@ mac_sdl_options() {
   fi
 }
 
-# The combined app's launcher assets (lane P106: fonts and stb_truetype.h; tools/fetch_launcher_assets.sh): RA2_LAUNCHER_ASSETS,
-# else toolchains/launcher-assets (yr/combined.cmake checks them).
+# The combined app's launcher assets (lane P106: fonts and stb_truetype.h) are vendored (vendor/launcher-assets);
+# RA2_LAUNCHER_ASSETS may name another folder with the same pinned files (yr/combined.cmake checks them).
 launcher_opts=()
 if [[ -n "${RA2_LAUNCHER_ASSETS:-}" ]]; then launcher_opts=(-DRA2_LAUNCHER_ASSETS="$(native_dir "$RA2_LAUNCHER_ASSETS")"); fi
 

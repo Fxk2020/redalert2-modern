@@ -1,8 +1,0 @@
-# The combined app's launcher assets (lane P106 round 2): file, SHA-256, upstream (pinned commit). Downloaded once into
-# RA2_LAUNCHER_ASSETS (tools/fetch_launcher_assets.sh), never committed; yr/combined.cmake checks each digest.
-# Fonts: SIL Open Font License 1.1 (packaging/licenses); stb_truetype.h: public domain or MIT (its own end notice).
-Oxanium-Bold.ttf 15a44f661fd962c64cabe069a5f9f6fab85a412188f028d3e04da2ff917e37cc https://raw.githubusercontent.com/sevmeyer/oxanium/a8f39e0c71186190027a093e9001459410192d1e/fonts/ttf/Oxanium-Bold.ttf
-Oxanium-SemiBold.ttf e2d77ec4ee67b0152166adf5d6393360550a012c2066e0d4589053e14a733cdc https://raw.githubusercontent.com/sevmeyer/oxanium/a8f39e0c71186190027a093e9001459410192d1e/fonts/ttf/Oxanium-SemiBold.ttf
-IBMPlexSans-Regular.ttf b47ebd72b5ce53b60f909033ff84d6fc12358cc147e2981f8c321ad3f36246b6 https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-sans/fonts/complete/ttf/IBMPlexSans-Regular.ttf
-IBMPlexMono-Regular.ttf 7c6fbddca4b700be918f5f6183d9bd4464fa427fe435f0b480d77fe2bb8c5a43 https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-mono/fonts/complete/ttf/IBMPlexMono-Regular.ttf
-stb_truetype.h 428cfe93520f2aed5e413a220b0db5bba5b17e2ebe5a64e4a8efa9eeeb67ec5f https://raw.githubusercontent.com/nothings/stb/21866938dc8288aec83f31bb02e655a0d3847cd7/stb_truetype.h
