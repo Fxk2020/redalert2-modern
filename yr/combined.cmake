@@ -283,6 +283,11 @@ if(RA2_NATIVE_ONE_EXECUTABLE)
     # The bundle id is the old app's (io.github.ra2native.RA2) unless RA2_ONE_BUNDLE_ID names another.
     set(RA2_ONE_BUNDLE_ID "io.github.ra2native.RA2" CACHE STRING "Bundle id of the iOS combined app (RA2YR.app)")
     ra2_ios_app(ra2yr-one RA2YR "${RA2_ONE_BUNDLE_ID}" "RA2")   # home-screen name RA2 (lane P98)
+    # The launcher fonts' licences beside SDL3's (lane P106): the fonts are built into the executable.
+    foreach(licence Oxanium-OFL.txt IBMPlex-OFL.txt)
+      target_sources(ra2yr-one PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/packaging/licenses/${licence}")
+      set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/packaging/licenses/${licence}" PROPERTIES MACOSX_PACKAGE_LOCATION "licenses")
+    endforeach()
   endif()
 endif()
 # The iOS combined app in the "RA2 Duo Validation" Simulator (label one-ios, opt in: RA2_ONE_IOS_SIM=ON in the Mac

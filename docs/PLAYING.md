@@ -54,20 +54,21 @@ the message gives the reason. Use the official patch.
 
 ## 3. Mac and Windows: choose the game folder
 
-RA2 opens with a short **launcher** screen before either game starts:
+RA2 opens with a short **launcher** screen before either game starts. Its background is the game's own menu
+backdrop, read from your game folder (a plain dark pattern until you choose one). On the right:
 
 - **Red Alert 2** and **Yuri's Revenge**: click one to start it. Under each, RA2 says whether that game is ready. A
   game whose files are missing from the folder is greyed out, and the missing files are named (for example,
   Yuri's Revenge without `ra2md.mix`). The game you played last is selected, so **Return** starts it.
-- **Game folder**, with **Choose Folder...** / **Change Folder...** and **Check Again** (for example after you connect
-  the drive the folder is on).
+- **Game folder**, with **Choose Folder…** (the first time) or **Change…**, and **Check Again** (for example after you
+  connect the drive the folder is on).
 - **Start directly next time (skip this screen)**: tick it, and from the next start RA2 opens the game you played
   last straight away, as long as its files are there (otherwise the launcher shows again, with the reason).
 - **Settings Folder** opens the folder with RA2's settings file and saved games. **Quit** closes RA2.
 
 The first time:
 
-1. Start RA2 and click **Choose Folder...**.
+1. Start RA2 and click **Choose Folder…**.
 2. Pick the folder that holds `ra2.mix` and `game.exe`, as in section 1.
    - Mac: copy that folder from a Windows PC to anywhere on the Mac (for example `~/Games/Red Alert 2`) or to an
      external drive, then pick it. A network share also works, but loading is slower.
@@ -98,7 +99,7 @@ closes, keeping your comments and the order of the lines. Keys you leave out tak
 
 | Key | Values | What it does |
 | --- | --- | --- |
-| `data_dir` | a folder | The game folder (Mac and Windows). The launcher's **Change Folder...** sets it. |
+| `data_dir` | a folder | The game folder (Mac and Windows). The launcher's **Change…** sets it. |
 | `game` | `ra2`, `yr` | The game played last: selected in the launcher, or started directly with `launcher=0`. |
 | `launcher` | `1` (default), `0` | `0`: skip the launcher and start `game` directly (the launcher's tick box). |
 | `game_exe`, `yr_game_exe` | a file | A supported `game.exe` / `gamemd.exe` kept elsewhere, when the one in the folder is not supported. Set when the game asks for one. |

@@ -67,6 +67,10 @@ Prerequisites (the script downloads and installs nothing):
   as `libSDL3.0.dylib` in the app's Frameworks, with the deployment target `RA2_MAC_MIN` (default 13.0), so the Mac
   app runs on macOS 13 and later (lane P98). `RA2_MAC_SDL=system` uses Homebrew's SDL3 instead (`brew install sdl3`;
   the app then needs the build Mac's macOS).
+- The combined apps (`mac-one`, `ios`, `windows-one`): the launcher's fonts (Oxanium, IBM Plex Sans and Mono; SIL OFL
+  1.1) and `stb_truetype.h`, at `RA2_LAUNCHER_ASSETS` or `toolchains/launcher-assets`. Fetch them once with
+  `tools/fetch_launcher_assets.sh` (it downloads the pinned files of `cmake/launcher_assets.txt` and checks their
+  SHA-256; the configure step checks them again). The fonts are built into the app; nothing of them is in Git.
 - Windows: llvm-mingw (above) is also the cross compiler (`cmake/llvm-mingw-x86_64.cmake`); the executables link libc++
   statically and need only Windows 10 or later. The Windows build's checks (`ctest --test-dir build/windows`, label
   `ra2-wine`, and the YR and one-game rows) run the .exe under Wine when `RA2_NATIVE_WINE` names one, else skip.
