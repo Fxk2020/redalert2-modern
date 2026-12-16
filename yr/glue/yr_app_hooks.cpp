@@ -79,6 +79,58 @@ extern "C" int ra2_native_team_button_at(int x, int y)
 	return 0;
 }
 
+// Lane P108: the touch host's command-bar snap (platform/sdl/host.cpp touch_snap), as the RA2 game's
+// (ra2/glue/tab_native.inc, zoom_native.inc).
+//   ra2_native_command_bar_buttons: the rectangles (X, Y, Width, Height, game pixels) of the bar's buttons a
+//     click can reach now: the commands' buttons (FUN_006CFD40, TabClass::Get_Button) in the gadget list (shown
+//     while the bar is open; a greyed one is listed too, so a tap beside it is not sent to its neighbour) and the
+//     thumb shown (ButtonA, the close thumb, on the open bar; ButtonB, the open thumb, on the closed one).
+//   ra2_native_object_at: would a click at this game pixel take an object (Tactical::Get_Selectable_Object,
+//     the click's own pick)? 0 outside the tactical view.
+struct CommandBarStatics {   // tab.cpp
+	static ShapeButtonClass Buttons[25];
+	static ShapeButtonClass ButtonA;
+	static ShapeButtonClass ButtonB;
+};
+extern Rect TacticalRect;   // the view rectangle (DSurface::ViewBounds)
+static bool Bar_In_Gadget_List(GadgetClass const * gadget)
+{
+	for (GadgetClass * g = GScreenClass::Buttons; g != NULL; g = (GadgetClass *)g->Get_Next()) {
+		if (g == gadget) return true;
+	}
+	return false;
+}
+extern "C" int ra2_native_command_bar_buttons(int * rects, int max)
+{
+	ShapeButtonClass * found[12];
+	int count = 0;
+	if (Map.ThumbActive) {
+		for (int command = 0; command < 11; command++) {
+			ShapeButtonClass * button = FUN_006CFD40(command);
+			bool twice = false;
+			for (int k = 0; k < count; k++) twice = twice || found[k] == button;
+			if (button != NULL && !twice && Bar_In_Gadget_List(button)) found[count++] = button;
+		}
+	}
+	ShapeButtonClass * thumb = Map.ThumbActive ? &CommandBarStatics::ButtonA : &CommandBarStatics::ButtonB;
+	if (Bar_In_Gadget_List(thumb)) found[count++] = thumb;
+	int n = 0;
+	for (; n < count && n < max; n++) {
+		rects[4 * n + 0] = found[n]->X;
+		rects[4 * n + 1] = found[n]->Y;
+		rects[4 * n + 2] = found[n]->Width;
+		rects[4 * n + 3] = found[n]->Height;
+	}
+	return n;
+}
+extern "C" int ra2_native_object_at(int x, int y)
+{
+	Tactical * tactical = TacticalMap;
+	Rect const & view = TacticalRect;
+	if (tactical == NULL || x < view.X || y < view.Y || x >= view.X + view.Width || y >= view.Y + view.Height) return 0;
+	return tactical->Get_Selectable_Object(Point2D(x - view.X, y - view.Y)) != NULL;
+}
+
 // Test scaffolding (lane N3): an input script's point "@cmd=<command>" is the middle of the command
 // bar's button for that command (ra2port_set_point_resolver, port/src/run_progress.cpp; the host
 // asks it for any point that is not "@team=N"). Known commands: the bar's buttons the tests press.

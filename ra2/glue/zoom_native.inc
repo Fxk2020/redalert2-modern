@@ -152,6 +152,17 @@ extern "C" void ra2_native_zoom_by(double factor, double ax, double ay)
 }
 extern "C" double ra2_native_zoom(void) { return game_zoom; }
 
+// Lane P108: the touch host's question before it moves a tap at the map's bottom edge onto the command bar
+// (platform/sdl/host.cpp touch_snap): would a click at this game pixel take an object (Tactical::Get_Selectable_Object,
+// the click's own pick: the nearest selectable object, else the cell's occupier)? 0 outside the tactical view.
+extern "C" int ra2_native_object_at(int x, int y)
+{
+	Tactical * tactical = TacticalMap;
+	Rect const & view = TacticalRect;
+	if (tactical == NULL || x < view.X || y < view.Y || x >= view.X + view.Width || y >= view.Y + view.Height) return 0;
+	return tactical->Get_Selectable_Object(Point2D(x - view.X, y - view.Y)) != NULL;
+}
+
 // The sidebar's x where the original takes the view's right edge: the tactical rectangle's right edge while zoomed.
 int RB_Sidebar_X(int view_right)
 {

@@ -1251,8 +1251,79 @@ int touch_team_button(float x, float y)
     if (ra2port_menu_shown() || !ra2_enh_game_in_play()) return 0;
     return ra2_native_team_button_at((int)x, (int)y);
 }
+// The command bar's tap zones (lane P108; the player's Duo: the bar's icons are ~30-40 game pixels apart
+// in a bar 32 rows tall, and taps missed them): a tap that lands on none of the bar's buttons but within
+// half a button's height of them (above, into the map, and to either side), or anywhere below them in
+// the bar, is moved to the middle of the nearest button, at most one button's height away. Above the
+// buttons only when the click there would take no object (the map's units come first). Measured in
+// window points, so map zoom (the bar keeps the base scale while the view is zoomed), the render scale
+// and Game interface size leave the zones the size of the buttons as shown. The buttons and the object
+// test are the game's (ra2_native_command_bar_buttons, ra2_native_object_at: ra2/glue/tab_native.inc,
+// zoom_native.inc; yr/glue/yr_app_hooks.cpp); the weak defaults have no bar. Touch only: the mouse's
+// clicks are the original's. Not an Enhancements row: it changes where a touch lands, not what the
+// game does with a click (the original had no touch input to keep).
+extern "C" __attribute__((weak)) int ra2_native_command_bar_buttons(int *, int) { return 0; }
+extern "C" __attribute__((weak)) int ra2_native_object_at(int, int) { return 0; }
+bool touch_snap(float *x, float *y)
+{
+    if (ra2port_menu_shown() || !ra2_enh_game_in_play() || *x >= pic_w - kSidebarWidth) return false;
+    constexpr int kMaxButtons = 16;
+    int r[4 * kMaxButtons];
+    int n = ra2_native_command_bar_buttons(r, kMaxButtons);
+    if (n <= 0) return false;
+    float tx = 0, ty = 0;
+    game_to_window(*x, *y, &tx, &ty);
+    struct Box { float x0, y0, x1, y1; } box[kMaxButtons];
+    float size = 0, top = 1e9f, bottom = -1e9f, left = 1e9f, right = -1e9f;
+    for (int i = 0; i < n; ++i) {
+        const int *b = r + 4 * i;
+        if (b[2] <= 1 || b[3] <= 1) { box[i] = {0, 0, -1, -1}; continue; }
+        float ax = 0, ay = 0, bx = 0, by = 0;
+        game_to_window((float)b[0], (float)b[1], &ax, &ay);
+        game_to_window((float)(b[0] + b[2] - 1), (float)(b[1] + b[3] - 1), &bx, &by);
+        float px = (bx - ax) / (b[2] - 1), py = (by - ay) / (b[3] - 1);   // window points per game pixel
+        box[i] = {ax, ay, ax + b[2] * px, ay + b[3] * py};
+        if (tx >= box[i].x0 && tx < box[i].x1 && ty >= box[i].y0 && ty < box[i].y1) return false;   // on a button: the game's
+        size = SDL_max(size, box[i].y1 - box[i].y0);
+        top = SDL_min(top, box[i].y0);
+        bottom = SDL_max(bottom, box[i].y1);
+        left = SDL_min(left, box[i].x0);
+        right = SDL_max(right, box[i].x1);
+    }
+    if (size <= 0) return false;
+    static int logged[4] = {-1, -1, -1, -1};
+    if (logged[0] != n || logged[1] != r[0] || logged[2] != r[4 * (n - 1)] || logged[3] != (int)size) {
+        logged[0] = n, logged[1] = r[0], logged[2] = r[4 * (n - 1)], logged[3] = (int)size;
+        char list[512];
+        int used = 0;
+        for (int i = 0; i < n && used < (int)sizeof list - 40; ++i)
+            used += snprintf(list + used, sizeof list - used, " %d,%d %dx%d", r[4 * i], r[4 * i + 1], r[4 * i + 2], r[4 * i + 3]);
+        fprintf(stderr, "touch: command bar buttons (game pixels):%s; zones from %.1f points (the button height)\n", list, size);
+    }
+    float margin = size / 2;
+    if (tx < left - margin || tx > right + margin || ty < top - margin) return false;
+    int best = -1;
+    float best_d = 0;
+    for (int i = 0; i < n; ++i) {
+        if (box[i].x1 <= box[i].x0) continue;
+        float dx = SDL_max(SDL_max(box[i].x0 - tx, tx - box[i].x1), 0.0f);
+        float dy = SDL_max(SDL_max(box[i].y0 - ty, ty - box[i].y1), 0.0f);
+        if (ty > bottom) dy = 0;   // below the buttons, still the bar: only across counts
+        float d = sqrtf(dx * dx + dy * dy);
+        if (best < 0 || d < best_d) { best = i; best_d = d; }
+    }
+    if (best < 0 || best_d > size) return false;
+    if (ty < top && ra2_native_object_at((int)*x, (int)*y)) {
+        fprintf(stderr, "touch: tap at %.0f,%.0f near the command bar is on an object: not snapped\n", *x, *y);
+        return false;
+    }
+    const int *b = r + 4 * best;
+    *x = (float)(b[0] + b[2] / 2);
+    *y = (float)(b[1] + b[3] / 2);
+    return true;
+}
 const touch::Output touch_out = {touch_move, touch_button, touch_pan_logged, touch_wheel_logged, touch_zoom,
-                                 touch_team_button};
+                                 touch_team_button, touch_snap};
 // An input script's point (test scaffolding): "@team=N" is the middle of command-bar team button N
 // (found through the same hook; lane Y15), anything else the port's and the game's resolvers.
 int script_resolve_point(const char *spec, int *x, int *y)
@@ -2806,12 +2877,34 @@ void play(Scripted &s, int number)
             e.tfinger.windowID = id;
             int px = 0, py = 0;
             if (!s.spec.empty()) {
-                if (!script_resolve_point(s.spec.c_str(), &px, &py)) {
+                // @SPEC/dx,dy: dx, dy game pixels from the point, as for the mouse (lane P108: a tap
+                // just off a command-bar button). @shown:SPEC[/dx,dy]: the point as the screen shows
+                // it at the base scale (the command bar's), taken through the window to the game pixel
+                // a finger there gives: with the map zoomed, a point above the bar is in the zoomed view.
+                std::string spec = s.spec;
+                bool shown = spec.compare(0, 6, "shown:") == 0;
+                if (shown) spec.erase(0, 6);
+                int ox = 0, oy = 0;
+                size_t slash = spec.find('/');
+                if (slash != std::string::npos) {
+                    sscanf(spec.c_str() + slash + 1, "%d,%d", &ox, &oy);
+                    spec.resize(slash);
+                }
+                if (!script_resolve_point(spec.c_str(), &px, &py)) {
                     fprintf(stderr, "input-script: frame %d: no point for @%s\n", number, s.spec.c_str());
                     return;
                 }
-                e.tfinger.x = (float)px;
-                e.tfinger.y = (float)py;
+                e.tfinger.x = (float)(px + ox);
+                e.tfinger.y = (float)(py + oy);
+                if (shown && pic_h > 0) {
+                    double scale = picture.h / pic_h;
+                    float gx = 0, gy = 0;
+                    window_to_game((float)(picture.x + e.tfinger.x * scale), (float)(picture.y + e.tfinger.y * scale), &gx, &gy);
+                    fprintf(stderr, "input-script: frame %d: @%s shown at %.0f,%.0f is game pixel %.0f,%.0f\n", number,
+                            s.spec.c_str(), e.tfinger.x, e.tfinger.y, gx, gy);
+                    e.tfinger.x = gx;
+                    e.tfinger.y = gy;
+                }
             }
         } else if (e.type == SDL_EVENT_MOUSE_WHEEL) {
             e.wheel.windowID = id;

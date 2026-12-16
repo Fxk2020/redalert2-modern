@@ -108,7 +108,10 @@ void flush_tap(Output const &out, uint64_t ms, const char *why)
     if (state != State::tap_wait) return;
     fprintf(stderr, "touch: tap (held %llu ms, click %llu ms after the lift: %s)\n",
             (unsigned long long)(up_ms - down_ms), (unsigned long long)(ms - up_ms), why);
-    click(out, 0, x0, y0);
+    float x = x0, y = y0;
+    if (out.snap && out.snap(&x, &y))   // just off a command-bar button: onto it (lane P108)
+        fprintf(stderr, "touch: tap at %.0f,%.0f snapped to the command bar button at %.0f,%.0f\n", x0, y0, x, y);
+    click(out, 0, x, y);
     state = State::idle;
 }
 void start_two(uint64_t id, float x, float y, uint64_t ms)
@@ -455,16 +458,20 @@ void tick(uint64_t ms, Output const &out)
     }
     if (state == State::tap_wait && ms - up_ms >= kTapWaitMs) flush_tap(out, ms, "no second finger");
     if (state != State::pending || ms - down_ms < kHoldMs) return;
-    if (int team = out.team_button ? out.team_button(x0, y0) : 0) {
+    float hx = x0, hy = y0;
+    if (out.team_button && out.snap && !out.team_button(hx, hy)) out.snap(&hx, &hy);   // lane P108
+    if (int team = out.team_button ? out.team_button(hx, hy) : 0) {
         // Held on a command-bar team button (lane Y15): the team becomes the selection. Both
         // games' bar (TabClass::AI) disbands a team on a right click and gives an empty team the
         // selection on a click; a held Ctrl is not read there, so touch has no other way to
         // set a team that already has members.
+        if (hx != x0 || hy != y0)
+            fprintf(stderr, "touch: hold at %.0f,%.0f snapped to the command bar button at %.0f,%.0f\n", x0, y0, hx, hy);
         fprintf(stderr, "touch: hold on team button %d: right click, then click (set the team)\n", team);
-        click(out, 1, x0, y0);
+        click(out, 1, hx, hy);
         team_click_ms = ms ? ms : 1;
-        team_x = x0;
-        team_y = y0;
+        team_x = hx;
+        team_y = hy;
         state = State::done;
         return;
     }
