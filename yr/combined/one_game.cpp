@@ -18,7 +18,14 @@
 // the bytes they held before its first start and runs its initialisers again; an end runs the exit
 // handlers registered by its code (its __text, bounded by the engine markers).
 //
-//   ra2yr-native [--game=ra2|yr] [--engine-dir=<dir>] [--engine-scripts=<s0>,<s1>,...] <the game's options...>
+//   ra2yr-native [--game=ra2|yr] [--launcher] [--engine-dir=<dir>] [--engine-scripts=<s0>,<s1>,...] <the game's options...>
+//
+// The launcher (lane P106, issue #9; platform/sdl/launcher.cpp): started as the app (the Mac's
+// RA2YR.app, Windows' RA2.exe, the iOS app) without --game, a screen comes first: Red Alert 2 or
+// Yuri's Revenge, the game folder, "start the game directly next time" (launcher=0 in the settings,
+// then the game chosen last starts at once while its files are there). --launcher shows it always;
+// --game=, a test run (--run-to, --engine-scripts, --smoke-test, --play) and RA2_NATIVE_LAUNCHER=0
+// skip it; RA2_NATIVE_LAUNCHER=1 treats a start from a terminal as the app's (tests/launcher.py).
 //
 // Windows (lane Y16): the engines are DLLs (ra2-engine.dll, yr-engine.dll) exporting only
 // ra2_engine_main, beside RA2.exe (target RA2YRNative) and the one SDL3.dll all three share. Each start loads
@@ -42,6 +49,7 @@
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
+#include <TargetConditionals.h>
 #endif
 #include <errno.h>
 #include <stdio.h>
@@ -55,6 +63,7 @@
 #include <vector>
 
 #include "../../platform/sdl/engine_api.h"
+#include "../../platform/sdl/launcher.hpp"
 #if RA2_NATIVE_ONE_EXECUTABLE
 #include <mach-o/getsect.h>
 #include <mach-o/ldsyms.h>
@@ -100,18 +109,30 @@ void make_dir(std::string const &dir)
     mkdir(dir.c_str(), 0755);
 #endif
 }
+// A "key=value" line (spaces around '=' allowed, as app_mode.hpp's Settings reads it); false for a
+// comment or another line.
+bool split_setting(std::string line, std::string &key, std::string &value)
+{
+    while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
+    size_t eq = line.find('=');
+    if (line.empty() || line[0] == '#' || eq == std::string::npos) return false;
+    auto trim = [](std::string t) {
+        size_t a = t.find_first_not_of(" \t"), b = t.find_last_not_of(" \t");
+        return a == std::string::npos ? std::string() : t.substr(a, b - a + 1);
+    };
+    key = trim(line.substr(0, eq));
+    value = trim(line.substr(eq + 1));
+    return true;
+}
 std::string read_setting(const char *key)
 {
     FILE *f = fopen(settings_path().c_str(), "r");
     if (!f) return "";
     char line[4096];
     std::string found;
-    size_t n = strlen(key);
     while (fgets(line, sizeof line, f)) {
-        if (!strncmp(line, key, n) && line[n] == '=') {
-            found = line + n + 1;
-            while (!found.empty() && (found.back() == '\n' || found.back() == '\r')) found.pop_back();
-        }
+        std::string k, v;
+        if (split_setting(line, k, v) && k == key) found = v;
     }
     fclose(f);
     return found;
@@ -122,13 +143,13 @@ void write_setting(const char *key, const char *value)
     std::string path = settings_path();
     std::vector<std::string> lines;
     bool replaced = false;
-    size_t n = strlen(key);
     if (FILE *f = fopen(path.c_str(), "r")) {
         char line[4096];
         while (fgets(line, sizeof line, f)) {
             std::string l = line;
             while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
-            if (!strncmp(l.c_str(), key, n) && l.size() > n && l[n] == '=') {
+            std::string k, v;
+            if (split_setting(l, k, v) && k == key) {
                 l = std::string(key) + "=" + value;
                 replaced = true;
             }
@@ -136,7 +157,7 @@ void write_setting(const char *key, const char *value)
         }
         fclose(f);
     } else {
-        lines.push_back("# Red Alert 2 (native) settings: written by the app");
+        lines.push_back("# RA2 settings: key=value lines (docs/PLAYING.md, \"The settings file\"). Edit with the app closed.");
     }
     if (!replaced) lines.push_back(std::string(key) + "=" + value);
     size_t slash = path.find_last_of("/\\");
@@ -176,6 +197,23 @@ std::string executable_dir()
     return slash == std::string::npos ? "." : path.substr(0, slash);
 #endif
 }
+
+// Started as the app, not from a terminal or a test (as hostos::launched_as_app): the Mac's
+// executable inside an .app, Windows' GUI RA2.exe (no console), always on iOS.
+bool launched_as_app()
+{
+#if defined(_WIN32)
+    return GetConsoleWindow() == nullptr;
+#elif RA2_NATIVE_ONE_EXECUTABLE && defined(__APPLE__) && TARGET_OS_IPHONE
+    return true;
+#else
+    char buf[4096];
+    uint32_t size = sizeof buf;
+    return _NSGetExecutablePath(buf, &size) == 0 && strstr(buf, ".app/Contents/MacOS/") != nullptr;
+#endif
+}
+std::string launcher_get(const char *key) { return read_setting(key); }
+void launcher_set(const char *key, const char *value) { write_setting(key, value); }
 
 struct Engine {
     void *handle = nullptr;
@@ -361,6 +399,7 @@ int main(int argc, char **argv)
     int game = -1;
     std::string engine_dir = executable_dir();
     bool test_run = false;
+    bool launcher_forced = false;
     long run_seconds = 0;
     std::vector<std::string> scripts;
     std::vector<char *> args;
@@ -369,6 +408,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--game=ra2")) game = RA2_ENGINE_RA2;
         else if (!strcmp(argv[i], "--game=yr")) game = RA2_ENGINE_YR;
         else if (!strncmp(argv[i], "--engine-dir=", 13)) engine_dir = argv[i] + 13;
+        else if (!strcmp(argv[i], "--launcher")) launcher_forced = true;
         // Test runs: one input script per engine start, in order (the host reads its script
         // afresh in each engine: its lines count that engine's dialogs and frames).
         else if (!strncmp(argv[i], "--engine-scripts=", 17)) {
@@ -383,20 +423,44 @@ int main(int argc, char **argv)
         else {
             if (!strncmp(argv[i], "--run-to=", 9)) test_run = true;
             if (!strncmp(argv[i], "--run-seconds=", 14)) run_seconds = atol(argv[i] + 14);
+            if (!strcmp(argv[i], "--smoke-test") || !strncmp(argv[i], "--play=", 7)) test_run = true;
             args.push_back(argv[i]);
         }
     }
     args.push_back(nullptr);
     // The settings are the app's; a test run keeps its hands off the user's unless it names a file.
     bool persist = !test_run || (getenv("RA2_NATIVE_SETTINGS") && *getenv("RA2_NATIVE_SETTINGS"));
-    if (game < 0) {
+    // The launcher (lane P106): the game folder the engines would use (--data-dir, RA2_DATA_DIR, the
+    // settings' data_dir).
+    std::string data_dir;
+    if (const char *d = getenv("RA2_DATA_DIR")) data_dir = d;
+    for (size_t i = 1; i + 1 < args.size(); ++i)
+        if (args[i] && !strcmp(args[i], "--data-dir") && args[i + 1]) data_dir = args[i + 1];
+    if (data_dir.empty() && persist) data_dir = read_setting("data_dir");
+    const char *launcher_env = getenv("RA2_NATIVE_LAUNCHER");
+    const char *input_script = getenv("RA2_NATIVE_INPUT_SCRIPT");     // a harness's
+    bool show_launcher = launcher_forced ||
+        (game < 0 && !test_run && scripts.empty() && !(input_script && *input_script) && !(launcher_env && !strcmp(launcher_env, "0")) &&
+         (launched_as_app() || (launcher_env && !strcmp(launcher_env, "1"))));
+    if (show_launcher && !launcher_forced && persist && read_setting("launcher") == "0") {
+        // "Start the game directly next time": the game chosen last, while its files are there.
+        std::string saved = read_setting("game");
+        int last = saved == "yr" ? RA2_ENGINE_YR : RA2_ENGINE_RA2;
+        if (launcher::game_ready(last, data_dir)) {
+            fprintf(stderr, "one-game: launcher skipped (launcher=0 in the settings)\n");
+            show_launcher = false;
+        } else {
+            fprintf(stderr, "one-game: launcher=0, but %s's files are not there: the launcher\n", game_name(last));
+        }
+    }
+    if (game < 0 && !show_launcher) {
         std::string saved = persist ? read_setting("game") : "";
         game = saved == "yr" ? RA2_ENGINE_YR : RA2_ENGINE_RA2;
         fprintf(stderr, "one-game: starting %s (%s)\n", game_name(game), saved.empty() ? "default" : "the game chosen last");
-    } else {
+    } else if (game >= 0) {
         fprintf(stderr, "one-game: starting %s (--game)\n", game_name(game));
     }
-    if (persist) write_setting("game", game_key(game));
+    if (persist && game >= 0) write_setting("game", game_key(game));
 #ifdef _WIN32
     SDL_SetMainReady();
     delete_stale_copies();
@@ -408,7 +472,49 @@ int main(int argc, char **argv)
     const char *dump = getenv("RA2_NATIVE_WINDOW_DUMP");
     std::string dump_prefix = dump ? dump : "";
     void *window = nullptr;
+    // The launcher (lane P106): false when the player quit (or a dry test run ended).
+    auto run_launcher = [&](SDL_Window *existing) {
+        std::string saved = persist ? read_setting("game") : "";
+        int preferred = game >= 0 ? game : saved == "yr" ? RA2_ENGINE_YR : RA2_ENGINE_RA2;
+        launcher::Settings store = {launcher_get, launcher_set};
+        launcher::Choice choice = launcher::run(preferred, data_dir, store, settings_path(), existing);
+        if (choice.game < 0) {
+            if (choice.window) SDL_DestroyWindow(choice.window);
+            return false;
+        }
+        game = choice.game;
+        window = choice.window;
+        fprintf(stderr, "one-game: starting %s (the launcher)\n", game_name(game));
+        if (choice.folder_changed) {
+            // The folder chosen in the launcher wins over the one the command line named.
+            data_dir = choice.data_dir;
+            setenv("RA2_DATA_DIR", choice.data_dir.c_str(), 1);
+            for (size_t i = 1; i + 1 < args.size();) {
+                if (args[i] && !strcmp(args[i], "--data-dir") && args[i + 1]) args.erase(args.begin() + i, args.begin() + i + 2);
+                else ++i;
+            }
+        }
+        return true;
+    };
+    if (show_launcher && !run_launcher(nullptr)) {
+        SDL_Quit();
+        return 0;
+    }
+    // Tests (RA2_NATIVE_LAUNCHER_DRY=1, tests/launcher.py): the game chosen (by the launcher, --game
+    // or the settings) is logged and none started.
+    if (getenv("RA2_NATIVE_LAUNCHER_DRY") && *getenv("RA2_NATIVE_LAUNCHER_DRY") == '1') {
+        fprintf(stderr, "one-game: dry run: %s not started\n", game_name(game));
+        if (window) SDL_DestroyWindow((SDL_Window *)window);
+        SDL_Quit();
+        return 0;
+    }
     bool first = true;
+#if RA2_NATIVE_ONE_EXECUTABLE && defined(__APPLE__) && TARGET_OS_IPHONE
+    bool return_to_launcher = true;
+#else
+    const char *launcher_return = getenv("RA2_NATIVE_LAUNCHER_RETURN");
+    bool return_to_launcher = launcher_return && !strcmp(launcher_return, "1");
+#endif
     Uint64 started_ms = SDL_GetTicks();
     for (int serial = 0;; ++serial) {
         Engine e;
@@ -449,6 +555,26 @@ int main(int argc, char **argv)
         start_linked(game);
 #endif
         int code = e.main((int)engine_args.size() - 1, engine_args.data(), &host);
+        // iOS (lane P106): Exit Game goes back to the launcher (an iOS app does not end itself, and
+        // returning from main left a black screen, Scout1281): the engine ends as after a toggle.
+        // RA2_NATIVE_LAUNCHER_RETURN=1 does the same on the Mac and Windows (tests; there Exit Game ends
+        // the app).
+        if (!host.swap && return_to_launcher) {
+            fprintf(stderr, "one-game: %s ended (%d): back to the launcher\n", game_name(game), code);
+            window = host.window;
+#if RA2_NATIVE_ONE_EXECUTABLE
+            finalize_linked(game);
+#else
+            finalize_engine(e);
+#endif
+            if (host.stop_threads) host.stop_threads();
+            if (!run_launcher((SDL_Window *)window)) {
+                SDL_Quit();
+                return 0;
+            }
+            first = false;
+            continue;
+        }
         if (!host.swap) {
             fprintf(stderr, "one-game: %s ended (%d)\n", game_name(game), code);
 #ifdef _WIN32

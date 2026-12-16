@@ -54,15 +54,35 @@ the message gives the reason. Use the official patch.
 
 ## 3. Mac and Windows: choose the game folder
 
-1. Start RA2. The first time, a message asks for the game folder. Click **Choose Folder...**.
+RA2 opens with a short **launcher** screen before either game starts. Its background is the game's own menu
+backdrop, read from your game folder (a plain dark pattern until you choose one). On the right:
+
+- **Red Alert 2** and **Yuri's Revenge**: click one to start it. Under each, RA2 says whether that game is ready. A
+  game whose files are missing from the folder is greyed out, and the missing files are named (for example,
+  Yuri's Revenge without `ra2md.mix`). The game you played last is selected, so **Return** starts it.
+- **Game folder**, with **Choose Folder…** (the first time) or **Change…**, and **Check Again** (for example after you
+  connect the drive the folder is on).
+- **Start directly next time (skip this screen)**: tick it, and from the next start RA2 opens the game you played
+  last straight away, as long as its files are there (otherwise the launcher shows again, with the reason).
+- **Settings Folder** opens the folder with RA2's settings file and saved games. **Quit** closes RA2.
+
+The first time:
+
+1. Start RA2 and click **Choose Folder…**.
 2. Pick the folder that holds `ra2.mix` and `game.exe`, as in section 1.
    - Mac: copy that folder from a Windows PC to anywhere on the Mac (for example `~/Games/Red Alert 2`) or to an
      external drive, then pick it. A network share also works, but loading is slower.
    - Windows: pick the install folder itself.
-3. RA2 checks the folder and `game.exe`. If something is missing or the build is not supported, it says so and
-   offers to choose again.
-4. The game starts at its main menu. To switch games, use the **Play Yuri's Revenge** / **Play Red Alert 2** button
-   at the bottom left of the main menu.
+3. RA2 checks the folder. If it is not a Red Alert 2 folder, it names the missing files; choose again. If
+   `game.exe` (or `gamemd.exe`) is not a supported build, the launcher says so, and the game asks for a supported
+   one when you start it.
+4. Click **Red Alert 2** or **Yuri's Revenge**. The game starts at its main menu. To switch games later, use the
+   **Play Yuri's Revenge** / **Play Red Alert 2** button at the bottom left of the main menu.
+
+To get the launcher back after ticking **Start directly next time**: start RA2 with `--launcher`, or set
+`launcher=1` in the settings file (section 3.1). Shortcuts can also pick the game and skip the launcher:
+`RA2.exe --game=ra2` or `RA2.exe --game=yr` on Windows; on the Mac,
+`open -a RA2 --args --game=yr` in Terminal.
 
 RA2 never changes the game folder. Its own files are kept here:
 
@@ -71,7 +91,27 @@ RA2 never changes the game folder. Its own files are kept here:
 | Mac | `~/Library/Application Support/RA2Native` | `~/Library/Logs/RA2Native` |
 | Windows | `%APPDATA%\RA2Native` | `%LOCALAPPDATA%\RA2Native\Logs` |
 
-To choose another game folder later, quit RA2, delete the `settings` file in that folder and start RA2 again.
+### 3.1 The settings file
+
+The file named `settings` in that folder is plain text, one `key=value` per line. You can edit it with any text
+editor while RA2 is closed. Lines starting with `#` are comments and are kept. RA2 writes the file again when it
+closes, keeping your comments and the order of the lines. Keys you leave out take their defaults.
+
+| Key | Values | What it does |
+| --- | --- | --- |
+| `data_dir` | a folder | The game folder (Mac and Windows). The launcher's **Change…** sets it. |
+| `game` | `ra2`, `yr` | The game played last: selected in the launcher, or started directly with `launcher=0`. |
+| `launcher` | `1` (default), `0` | `0`: skip the launcher and start `game` directly (the launcher's tick box). |
+| `game_exe`, `yr_game_exe` | a file | A supported `game.exe` / `gamemd.exe` kept elsewhere, when the one in the folder is not supported. Set when the game asks for one. |
+| `fullscreen` | `0`, `1` | Fullscreen at start (also Options › Enhancements, or Cmd+Return / Alt+Return). |
+| `mod` | a folder name | The mod in use (Options › Enhancements › Mod). Empty: none. |
+| `lan` | `1` (default), `0` | `0` turns off the Network (LAN) button's lobby. |
+| `enh_vsync`, `enh_scaling`, `enh_uisize`, `enh_mapzoom`, `enh_menufill`, `enh_queuefive`, `enh_controls`, `enh_zoomgestures`, `enh_hdvehicles` | as on the page | The rows of Options › Enhancements. Change them there; the page checks the values. |
+| `install_id` | 8 hex digits | This installation's random id, made once. Leave it alone. |
+
+Command-line options (Windows shortcuts, `open -a RA2 --args ...` on the Mac): `--game=ra2` or `--game=yr` starts
+that game without the launcher; `--launcher` shows the launcher even when it is turned off; `--data-dir <folder>`
+uses that game folder for this start.
 
 ## 4. iPhone and iPad: copy the game files
 
@@ -86,9 +126,14 @@ Files app can see:
   folder (SMB).
 - **A USB drive** connected to the iPhone/iPad also works.
 
-Then start RA2, tap **Choose Folder...**, go to the game folder and tap **Open**. RA2 copies what it needs and checks
-it. If something is missing, it names the missing files. You can add Yuri's Revenge later in the same way. Once the
-import is done, you may delete the copy you made in *On My iPhone › RA2* to free the space. RA2 keeps its own copy.
+Then start RA2. Its launcher shows **Red Alert 2** and **Yuri's Revenge** greyed out until their files are there.
+Tap **Import Game Files...**, go to the game folder and tap **Open**. RA2 copies what it needs and checks it. If
+something is missing, it names the missing files. You can add Yuri's Revenge later in the same way (tap **Import
+Game Files...** again and choose its folder). Once the import is done, you may delete the copy you made in *On My
+iPhone › RA2* to free the space. RA2 keeps its own copy. Then tap the game to play.
+
+**Start directly next time** on the launcher opens the game you played last straight away from then on. **Exit Game**
+in the game's main menu brings the launcher back (on iPhone/iPad RA2 does not close itself).
 
 Saved games and `RA2.INI` are in *On My iPhone › RA2 › Game*, so you can move saves between the Mac and the iPhone.
 
@@ -182,8 +227,8 @@ under Wine on Linux, and Steam's Proton, have not been checked yet.
 - **Yuri's Revenge is more of a preview than Red Alert 2,** for the reasons above.
 - **Movies** need `BINKW32.DLL` in the game folder. Without it they play black on Mac and Windows.
 - **Windows** was tested under Wine and once on a real PC. High-DPI screens and fullscreen have had little testing.
-- **iPhone/iPad:** the first start needs about 2 GB of game files copied onto the device. After you quit to the menu
-  with Exit Game, the screen may stay black. Close and reopen the app.
+- **iPhone/iPad:** the first start needs about 2 GB of game files copied onto the device. The import shows no
+  progress while it copies: wait for the launcher to come back.
 - **Mac:** on very long loads the pointer may show the spinning wheel for a moment. A game folder on a slow network
   share makes loading slow.
 - Bugs found by players that no test reaches yet are listed in the source repository (`docs/regressions.md`).

@@ -92,6 +92,11 @@ mac_sdl_options() {
   fi
 }
 
+# The combined app's launcher assets (lane P106: fonts and stb_truetype.h) are vendored (vendor/launcher-assets);
+# RA2_LAUNCHER_ASSETS may name another folder with the same pinned files (yr/combined.cmake checks them).
+launcher_opts=()
+if [[ -n "${RA2_LAUNCHER_ASSETS:-}" ]]; then launcher_opts=(-DRA2_LAUNCHER_ASSETS="$(native_dir "$RA2_LAUNCHER_ASSETS")"); fi
+
 build_mac() {
   common_checks
   local sdl_opts; mac_sdl_options
@@ -111,7 +116,7 @@ build_mac_one() {
   local mingw; mingw=$(llvm_mingw)
   local b="${RA2_BUILD_DIR:-build/mac}"
   RA2_LLVM_MINGW="$mingw" cmake -S . -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=Release -DRA2_NATIVE_YR=ON \
-        -DRA2_NATIVE_COMBINED=ON "${sdl_opts[@]}" "$@"
+        -DRA2_NATIVE_COMBINED=ON "${sdl_opts[@]}" ${launcher_opts[@]+"${launcher_opts[@]}"} "$@"
   RA2_LLVM_MINGW="$mingw" cmake --build "$b" --target ra2yr-native ra2-engine yr-engine
   sh packaging/make_app.sh --one-game "$b/ra2yr-native" "$b"
   echo "Built: $b/RA2YR.app"
@@ -140,7 +145,8 @@ build_ios() {
   [[ $one == 1 ]] && game_opts=(-DRA2_NATIVE_YR=ON -DRA2_NATIVE_COMBINED=ON -DRA2_NATIVE_ONE_EXECUTABLE=ON)
   RA2_LLVM_MINGW="$mingw" cmake -S . -B "$b" -G Ninja -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$sdk" \
         -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET="${RA2_IOS_MIN:-17.0}" -DRA2_SDL_SOURCE="$sdl" \
-        -DCMAKE_C_FLAGS="$opt" -DCMAKE_CXX_FLAGS="$opt" -DCMAKE_OBJCXX_FLAGS="$opt" ${game_opts[@]+"${game_opts[@]}"} "$@"
+        -DCMAKE_C_FLAGS="$opt" -DCMAKE_CXX_FLAGS="$opt" -DCMAKE_OBJCXX_FLAGS="$opt" ${game_opts[@]+"${game_opts[@]}"} \
+        ${launcher_opts[@]+"${launcher_opts[@]}"} "$@"
   local target=ra2-native exe=RA2 bundle_id=io.github.ra2native.RA2Single
   if [[ $one == 1 ]]; then
     target=ra2yr-one exe=RA2YR
@@ -173,7 +179,7 @@ windows_configure() {   # <build folder> <mingw> [CMake options]
     PATH="$(cd "$mingw/bin" && pwd):$PATH"; export PATH
   fi
   RA2_LLVM_MINGW="$mingw" cmake -S . -B "$b" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$(native_dir "$root/cmake")/llvm-mingw-x86_64.cmake" \
-        -DRA2_LLVM_MINGW="$mingw" -DRA2_SDL_SOURCE="$sdl" "$@"
+        -DRA2_LLVM_MINGW="$mingw" -DRA2_SDL_SOURCE="$sdl" ${launcher_opts[@]+"${launcher_opts[@]}"} "$@"
 }
 
 build_windows() {
