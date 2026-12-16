@@ -169,9 +169,10 @@ bool dialog_box_shown(int *w, int *h);
 // Unknown_Can_Force_Order 0x006F6670 reads 0x00A40BAC and 0x00A40BB4, Options +0x94
 // KeyForceAttack (Ctrl) and +0x9C KeySelect (Shift)) stays on too, every tap an attack-move.
 // Those four are modes, one at a time (lane C10, user): turning one on turns the others off,
-// tapping the lit one turns it off. Deploy (the D key, DeployObject's default); Guard (the G
-// key, GuardObject's default); the keyboard; Escape (a key press). (Lane I: attack-move,
-// Deploy, Guard, Escape.) They are the game's commands, shown in play only (lane C10): in the
+// tapping the lit one turns it off. Guard (the G key, GuardObject's default); the keyboard;
+// Escape (a key press). (Lane I: attack-move, Deploy, Guard, Escape; Deploy left with lane P108,
+// the player's word: the command bar's own Deploy button, easier to tap now, covers it.)
+// They are the game's commands, shown in play only (lane C10): in the
 // menus a floating Keys button alone (the keyboard for names and save descriptions), during a
 // cutscene the Skip button alone (Controls). The interface scale item is gone: Game interface
 // size is on the Enhancements page.
@@ -179,9 +180,9 @@ bool touch_ui = false;
 bool system_toolbar = false;   // the iOS glass toolbar holds the toggles (hostos::toolbar_create; Scout1249)
 struct Toggle { const char *label; int vk; bool on; };
 Toggle toggles[] = {{"FIRE", 0x11, false}, {"MOVE", 0x12, false}, {"ADD", 0x10, false}, {"A-MOVE", 0, false},
-                    {"DEPLOY", 0, false}, {"GUARD", 0, false}, {"KEYS", 0, false}, {"ESC", 0, false}};
-constexpr int kToggleCount = 8, kFireToggle = 0, kAddToggle = 2, kAttackMove = 3, kDeployItem = 4, kGuardItem = 5,
-              kKeysToggle = 6, kEscItem = 7;
+                    {"GUARD", 0, false}, {"KEYS", 0, false}, {"ESC", 0, false}};
+constexpr int kToggleCount = 7, kFireToggle = 0, kAddToggle = 2, kAttackMove = 3, kGuardItem = 4,
+              kKeysToggle = 5, kEscItem = 6;
 // The floating buttons, as the input script's "toolbar ITEM" and RA2_NATIVE_TOOLBAR_TAPS name
 // them: -2 Skip (lane I), -3 Keys (lane C10).
 constexpr int kSkipButton = -2, kKeysButton = -3;
@@ -584,7 +585,7 @@ void update_layout()
     if (touch_ui && !system_toolbar && native) {
         static const hostos::ToolbarItem items[kToggleCount] = {
             {"scope", "Fire"}, {"arrow.up.and.down.and.arrow.left.and.right", "Move"},
-            {"plus.square.on.square", "Add"}, {"target", "A-Move"}, {"arrow.down.to.line", "Deploy"},
+            {"plus.square.on.square", "Add"}, {"target", "A-Move"},
             {"shield", "Guard"},
             {"keyboard", "Keys"}, {"escape", "Esc"}};
         system_toolbar = hostos::toolbar_create(native, items, kToggleCount, toolbar_tapped);
@@ -1356,8 +1357,6 @@ void press_toggle(int i)
     Toggle &t = toggles[i];
     if (i == kEscItem) {
         press_escape();
-    } else if (i == kDeployItem) {
-        press_key(SDLK_D, SDL_SCANCODE_D, "D (Deploy)");
     } else if (i == kGuardItem) {
         press_key(SDLK_G, SDL_SCANCODE_G, "G (Guard)");
     } else if (i == kAttackMove) {
