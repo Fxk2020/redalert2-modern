@@ -32,6 +32,7 @@ mkdir -p "$out"
 # The fonts built into the combined app's launcher (lane P106): their SIL Open Font License texts.
 /bin/cp -f "$root/vendor/launcher-assets/Oxanium-OFL.txt" "$out/Oxanium-OFL.txt"
 /bin/cp -f "$root/vendor/launcher-assets/IBMPlex-OFL.txt" "$out/IBMPlex-OFL.txt"
+/bin/cp -f "$root/vendor/libarchive/COPYING" "$out/libarchive-COPYING.txt"   # mod import's .rar reader (Mac, iOS)
 if [ -n "$sdl" ]; then
     [ -f "$sdl" ] || { echo "notices: no SDL3 licence at $sdl" >&2; exit 1; }
     /bin/cp -f "$sdl" "$out/SDL3-LICENSE.txt"
