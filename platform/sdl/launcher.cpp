@@ -12,7 +12,8 @@
 //
 // Tests (yr/tests/launcher.py): RA2_NATIVE_LAUNCHER_INPUT="<action>;<action>;..." runs actions a few frames apart
 // through the same event path ('|' starts the next showing's actions): click:<button> (a click at the button's
-// centre: ra2, yr, change, recheck, import, always, settings, quit), key:<return|escape|tab>, folder:<path> (answers
+// centre: ra2, yr, change, recheck, import, always, settings, quit), tap:<button> (a finger's tap there, the touch
+// screen's path), key:<return|escape|tab>, folder:<path> (answers
 // the next folder dialog; empty cancels), wait, quit. RA2_NATIVE_LAUNCHER_DUMP=<prefix> writes the screen (its real
 // pixels) to <prefix>-<n>.bmp before each action and when the launcher ends. RA2_NATIVE_LAUNCHER_BACKDROP=0 leaves
 // the game's backdrop out (the fallback is drawn).
@@ -211,6 +212,14 @@ private:
     std::string backdrop_dir_;
     bool backdrop_tried_ = false;
     bool keyboard_ = false;     // the last input was a key: the focus ring shows
+    SDL_FingerID finger_ = 0;   // the finger whose tap is under way
+    static constexpr SDL_TouchID kScriptTouch = 0x7E57;     // the test script's taps
+
+    // A touch screen's finger (not a trackpad's, which also moves the mouse), or the test script's.
+    static bool direct_touch(SDL_TouchID id)
+    {
+        return id == kScriptTouch || SDL_GetTouchDeviceType(id) == SDL_TOUCH_DEVICE_DIRECT;
+    }
     float em_ = 14, density_ = 1;
 
     // The folder the game's files are read from (the backdrop too).
@@ -492,7 +501,37 @@ private:
         case SDL_EVENT_QUIT:
             result_ = -1;
             break;
+        // Touches are taken as fingers (lane P106 round 3): after a game has run, SDL makes no mouse
+        // events from touches (the game's host turns them off for its own gestures), so the mouse events
+        // SDL does make from touches are left alone and every touch screen tap comes here, once.
+        case SDL_EVENT_FINGER_DOWN:
+        case SDL_EVENT_FINGER_UP:
+        case SDL_EVENT_FINGER_CANCELED: {
+            if (!direct_touch(e.tfinger.touchID)) break;
+            int w = 0, h = 0;
+            SDL_GetCurrentRenderOutputSize(renderer_, &w, &h);
+            float x = e.tfinger.x * w, y = e.tfinger.y * h;     // (no logical presentation: render pixels)
+            const Button *b = at(x, y);
+            if (e.type == SDL_EVENT_FINGER_DOWN) {
+                if (finger_) break;
+                finger_ = e.tfinger.fingerID;
+                pressed_ = b ? b->id : "";
+                keyboard_ = false;
+                break;
+            }
+            if (e.tfinger.fingerID != finger_) break;
+            finger_ = 0;
+            std::string id = e.type == SDL_EVENT_FINGER_UP && b && b->id == pressed_ ? b->id : "";
+            pressed_.clear();
+            fprintf(stderr, "launcher: tap at %.0f,%.0f: %s\n", x, y, id.empty() ? "no button" : id.c_str());
+            if (!id.empty()) {
+                if (b->enabled) focus_ = id;
+                press(id);
+            }
+            break;
+        }
         case SDL_EVENT_MOUSE_MOTION: {
+            if (e.motion.which == SDL_TOUCH_MOUSEID) break;
             keyboard_ = false;
             SDL_ConvertEventToRenderCoordinates(renderer_, &e);
             const Button *b = at(e.motion.x, e.motion.y);
@@ -500,12 +539,12 @@ private:
             break;
         }
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
-            if (e.button.button != SDL_BUTTON_LEFT) break;
+            if (e.button.button != SDL_BUTTON_LEFT || e.button.which == SDL_TOUCH_MOUSEID) break;
             SDL_ConvertEventToRenderCoordinates(renderer_, &e);
             if (const Button *b = at(e.button.x, e.button.y)) pressed_ = b->id;
             break;
         case SDL_EVENT_MOUSE_BUTTON_UP: {
-            if (e.button.button != SDL_BUTTON_LEFT) break;
+            if (e.button.button != SDL_BUTTON_LEFT || e.button.which == SDL_TOUCH_MOUSEID) break;
             SDL_ConvertEventToRenderCoordinates(renderer_, &e);
             const Button *b = at(e.button.x, e.button.y);
             std::string id = b && b->id == pressed_ ? b->id : "";
@@ -559,6 +598,28 @@ private:
                 SDL_PushEvent(&e);
                 e.type = SDL_EVENT_MOUSE_BUTTON_UP;
                 e.button.down = false;
+                SDL_PushEvent(&e);
+                return;
+            }
+            fprintf(stderr, "launcher: script: no button %s\n", id.c_str());
+        } else if (!action.compare(0, 4, "tap:")) {
+            // A finger's tap at the button's centre (the touch screen's path; the script's own touch id).
+            std::string id = action.substr(4);
+            int w = 0, h = 0;
+            SDL_GetCurrentRenderOutputSize(renderer_, &w, &h);
+            for (Button const &b : buttons_) {
+                if (b.id != id || w <= 0 || h <= 0) continue;
+                SDL_Event e = {};
+                e.type = SDL_EVENT_FINGER_DOWN;
+                e.tfinger.touchID = kScriptTouch;
+                e.tfinger.fingerID = 1;
+                e.tfinger.windowID = SDL_GetWindowID(window_);
+                e.tfinger.x = (b.rect.x + b.rect.w / 2) / w;
+                e.tfinger.y = (b.rect.y + b.rect.h / 2) / h;
+                e.tfinger.pressure = 1;
+                SDL_PushEvent(&e);
+                e.type = SDL_EVENT_FINGER_UP;
+                e.tfinger.pressure = 0;
                 SDL_PushEvent(&e);
                 return;
             }

@@ -19,6 +19,11 @@ dialog). The cases (each its own settings file; RA2_NATIVE_LAUNCHER_DRY=1 ends t
                the panel, and the panel's title is drawn (bright text pixels) in both
   play         (with the installed game) --launcher, Red Alert 2 clicked: the engine starts and reaches its
                first frames on the launcher's window
+  return       (with the installed game; round 3, the Duo's report: no tap worked on the launcher after Exit
+               Game) RA2_NATIVE_LAUNCHER_RETURN=1 (iOS's path on the Mac): Red Alert 2 tapped (a finger, the touch
+               screen's path), its main menu, Exit Game (the input script's exitgame: the menu's Exit Game and its
+               question's OK), back to the launcher on the same window, where finger taps work: the box ticked,
+               Yuri's Revenge started; its engine reaches its first frames
 
 The launcher's screens are kept as BMPs in --work (shown-*.bmp, folder-*.bmp: the documentation's pictures).
 The play case is skipped without --data-dir (the other cases need no game: the folders are made of empty files).
@@ -207,6 +212,29 @@ def main():
         check('play', 'one-game: engine 0: Red Alert 2' in text and 'run-to: reached present' in text,
               'its engine started and drew on the window')
         check('play', 'crash: signal' not in text and 'unrecovered ' not in text, 'no fault')
+        script = os.path.join(a.work, 'exit.script')
+        with open(script, 'w') as f:
+            f.write('s1+2500 exitgame\n')
+        env = {'RA2_NATIVE_LAUNCHER_RETURN': '1', 'RA2_NATIVE_MOVIE_SKIP': '1', 'RA2_NATIVE_IGNORE_FOCUS': '1', 'RA2_NATIVE_DIALOG_LOG': '1',
+               'RA2_NATIVE_LAUNCHER_INPUT': 'wait;tap:ra2|wait;wait;tap:always;tap:yr'}
+        if a.game_exe:
+            env['RA2_GAME_EXE'] = a.game_exe
+        s7 = os.path.join(a.work, 'settings-7')
+        code, text = run(a, 'return', ['--launcher', '--data-dir', a.data_dir, '--run-to=never', '--run-seconds=60',
+                                       '--engine-scripts=' + script], s7, env, seconds=180, dry=False)
+        check('return', 'launcher: tap at' in text and 'one-game: starting Red Alert 2 (the launcher)' in text,
+              'Red Alert 2 started by a finger tap')
+        check('return', 'input-script: frame' in text and 'exit game' in text, 'Exit Game asked for in its main menu')
+        check('return', 'one-game: Red Alert 2 ended (0): back to the launcher' in text, 'back to the launcher')
+        after = text.split('back to the launcher', 1)[-1]
+        check('return', after.count('launcher: shown (') == 1, 'the launcher shown again')
+        check('return', 'launcher: tap at' in after and 'launcher: pressed always' in after,
+              'a finger tap works on the launcher after the game (the box ticked)')
+        check('return', "one-game: starting Yuri's Revenge (the launcher)" in after and 'one-game: engine 1' in after,
+              "Yuri's Revenge started from it")
+        check('return', settings_of(s7).get('launcher') == '0' and settings_of(s7).get('game') == 'yr',
+              'launcher=0 and game=yr saved (%s)' % settings_of(s7))
+        check('return', 'crash: signal' not in text and 'unrecovered ' not in text, 'no fault')
     else:
         print('play         skipped (no --data-dir)')
 

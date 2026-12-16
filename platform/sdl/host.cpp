@@ -204,6 +204,7 @@ Uint32 const kScriptedZoom = SDL_EVENT_USER + 0x5D;      // input script "zoom F
 Uint32 const kScriptedMapCheck = SDL_EVENT_USER + 0x5E;  // input script "mapcheck" (lane C16)
 Uint32 const kScriptedDump = SDL_EVENT_USER + 0x5F;      // input script "dump" (lane C16)
 Uint32 const kScriptedWindow = SDL_EVENT_USER + 0x60;    // input script "window W H|minimize|restore|maximize" (lane P48)
+Uint32 const kScriptedExitGame = SDL_EVENT_USER + 0x61;  // input script "exitgame" (lane P106)
 std::string window_dump_to;    // lane P21: the step server's screenshot file (ra2port_screenshot)
 bool window_dump_now = false;   // the next present writes RA2_NATIVE_WINDOW_DUMP's picture whatever its period
 void (*before_exit)() = nullptr;     // the app's settings (main.cpp)
@@ -2462,6 +2463,16 @@ void script_parse_line(char *line)
             script_out->push_back(s);
             return;
         }
+        if (action == "exitgame") {
+            // exitgame: the game ends as the main menu's Exit Game and its question's OK end it
+            // (ra2port::request_game_exit, the toggle's path without the toggle): WinMain returns
+            // (lane P106's tests: the combined app back to its launcher).
+            Scripted s = {frame, {}, std::string()};
+            if (script_ms >= 0) { s.ms = script_ms; s.frame = 0x7FFFFFFF; s.dialog = script_dialog; }
+            s.event.type = kScriptedExitGame;
+            script_out->push_back(s);
+            return;
+        }
         if (action == "window" || action == "minimize" || action == "restore" || action == "maximize") {
             // window W H / minimize / restore / maximize: the window's size changed as the player's
             // window controls change it, through SDL (lane P48's tests: the map after a resize).
@@ -2701,6 +2712,11 @@ void play(Scripted &s, int number)
         if (e.type == kScriptedToolbar) {
             fprintf(stderr, "input-script: frame %d: toolbar item %d\n", number, (int)e.user.code);
             toolbar_tapped((int)e.user.code);
+            return;
+        }
+        if (e.type == kScriptedExitGame) {
+            fprintf(stderr, "input-script: frame %d: exit game\n", number);
+            ra2port::request_game_exit();
             return;
         }
         if (e.type == kScriptedDump) {
@@ -3053,6 +3069,14 @@ void ra2_sdl_host_release()
     if (audio_stream) SDL_DestroyAudioStream(audio_stream);
     audio_stream = nullptr;
     if (window) SDL_StopTextInput(window);
+    // The touch controls over the window (iOS: the toolbar, Keys and Skip) go with the game: the next
+    // engine shows its own, and the launcher (lane P106: back to it after Exit Game) has none.
+    hostos::toolbar_show(false);
+    hostos::keys_button_show(false);
+    hostos::skip_button_show(false);
+    // The touches' own gestures (ra2_install_sdl_host) were this game's: SDL's mouse from touches is
+    // back on for whatever the window shows next (the launcher takes fingers itself either way).
+    SDL_ResetHint(SDL_HINT_TOUCH_MOUSE_EVENTS);
     if (renderer) SDL_DestroyRenderer(renderer);   // its textures with it
     renderer = nullptr;
     texture = nullptr;

@@ -509,6 +509,12 @@ int main(int argc, char **argv)
         return 0;
     }
     bool first = true;
+#if RA2_NATIVE_ONE_EXECUTABLE && defined(__APPLE__) && TARGET_OS_IPHONE
+    bool return_to_launcher = true;
+#else
+    const char *launcher_return = getenv("RA2_NATIVE_LAUNCHER_RETURN");
+    bool return_to_launcher = launcher_return && !strcmp(launcher_return, "1");
+#endif
     Uint64 started_ms = SDL_GetTicks();
     for (int serial = 0;; ++serial) {
         Engine e;
@@ -549,22 +555,26 @@ int main(int argc, char **argv)
         start_linked(game);
 #endif
         int code = e.main((int)engine_args.size() - 1, engine_args.data(), &host);
-#if RA2_NATIVE_ONE_EXECUTABLE && defined(__APPLE__) && TARGET_OS_IPHONE
         // iOS (lane P106): Exit Game goes back to the launcher (an iOS app does not end itself, and
         // returning from main left a black screen, Scout1281): the engine ends as after a toggle.
-        if (!host.swap) {
+        // RA2_NATIVE_LAUNCHER_RETURN=1 does the same on the Mac and Windows (tests; there Exit Game ends
+        // the app).
+        if (!host.swap && return_to_launcher) {
             fprintf(stderr, "one-game: %s ended (%d): back to the launcher\n", game_name(game), code);
             window = host.window;
+#if RA2_NATIVE_ONE_EXECUTABLE
             finalize_linked(game);
+#else
+            finalize_engine(e);
+#endif
             if (host.stop_threads) host.stop_threads();
             if (!run_launcher((SDL_Window *)window)) {
                 SDL_Quit();
-                exit(0);
+                return 0;
             }
             first = false;
             continue;
         }
-#endif
         if (!host.swap) {
             fprintf(stderr, "one-game: %s ended (%d)\n", game_name(game), code);
 #ifdef _WIN32
