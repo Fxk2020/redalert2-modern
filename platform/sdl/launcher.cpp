@@ -7,7 +7,7 @@
 // (Tab and the arrows move, Return or Space press, Escape quits on the Mac and Windows).
 //
 // Tests (tests/launcher.py): RA2_NATIVE_LAUNCHER_INPUT="<action>;<action>;..." runs actions a few
-// frames apart through the same event path: click:<button> (a click at the button's centre:
+// frames apart through the same event path ('|' starts the next showing's actions): click:<button> (a click at the button's centre:
 // ra2, yr, change, recheck, import, always, settings, quit), key:<return|escape|tab>,
 // folder:<path> (answers the next folder dialog; empty cancels), wait. RA2_NATIVE_LAUNCHER_DUMP=<prefix>
 // writes the screen to <prefix>-<n>.bmp before each action and when the launcher ends.
@@ -137,8 +137,15 @@ public:
     {
         always_ = settings_.get("launcher") == "0";
         SDL_SetAtomicInt(&pick_.done, 0);
+        static int shows = 0;     // each showing takes its own part of the script ('|' between them)
+        int show = shows++;
         if (const char *s = getenv("RA2_NATIVE_LAUNCHER_INPUT")) {
             std::string all = s;
+            for (int i = 0; i < show; ++i) {
+                size_t bar = all.find('|');
+                all = bar == std::string::npos ? std::string() : all.substr(bar + 1);
+            }
+            all = all.substr(0, all.find('|'));
             for (size_t at = 0; at <= all.size();) {
                 size_t semi = all.find(';', at);
                 if (semi == std::string::npos) semi = all.size();
@@ -210,7 +217,7 @@ private:
     std::string scripted_folder_;
     bool scripted_folder_set_ = false;
     std::string dump_prefix_;
-    int dumps_ = 0;
+    static int dumps_;
     bool picking_ = false;
     Pick pick_;
     int result_ = -2;       // -2 running, -1 quit, else the game
@@ -567,10 +574,24 @@ private:
 
     void draw()
     {
-        int w = 0, h = 0;
-        SDL_GetCurrentRenderOutputSize(renderer_, &w, &h);
+        int full_w = 0, full_h = 0;
+        SDL_GetCurrentRenderOutputSize(renderer_, &full_w, &full_h);
         float density = SDL_GetWindowPixelDensity(window_);
         if (density < 1) density = 1;
+        fill({0, 0, (float)full_w, (float)full_h}, kBackground);
+        // The page keeps to the window's safe area (a phone's camera cut-out and rounded corners).
+        float ax = 0, ay = 0;
+        int w = full_w, h = full_h;
+        SDL_Rect safe;
+        if (SDL_GetWindowSafeArea(window_, &safe) && safe.w > 0 && safe.h > 0) {
+            int window_w = 0, window_h = 0;
+            SDL_GetWindowSize(window_, &window_w, &window_h);
+            float k = window_w > 0 ? (float)full_w / (float)window_w : density;     // pixels per window unit
+            ax = safe.x * k, ay = safe.y * k;
+            w = (int)(safe.w * k), h = (int)(safe.h * k);
+            if (w > full_w - ax) w = (int)(full_w - ax);
+            if (h > full_h - ay) h = (int)(full_h - ay);
+        }
         // About 12 points a glyph; never under 16 pixels where a point is a pixel; smaller when the
         // window is too small for the page (48 x 32 glyph cells).
         int s = (int)lroundf(12 * density / 8);
@@ -582,9 +603,8 @@ private:
         float c = cell_;
         int cols = (int)(w / c) - 2;
         if (cols > 66) cols = 66;
-        float colw = cols * c, x0 = floorf((w - colw) / 2);
+        float colw = cols * c, x0 = ax + floorf((w - colw) / 2);
         buttons_.clear();
-        fill({0, 0, (float)w, (float)h}, kBackground);
 
         std::vector<std::string> note = wrap(folder_note_, cols);
         if (note.size() > 4) note.resize(4);
@@ -604,7 +624,7 @@ private:
         total += 2.5f + 1;
 #endif
         total += 1.25f * legal.size();
-        float y = h > total * c ? floorf((h - total * c) / 2) : 0;
+        float y = ay + (h > total * c ? floorf((h - total * c) / 2) : 0);
 
         text(x0, y, "RA2", s * 2, kText);
         text(x0 + 8 * c, y + 0.5f * c, cols >= 56 ? "Red Alert 2 and Yuri's Revenge: choose a game" : "Choose a game", s, kDim);
@@ -671,6 +691,8 @@ private:
 };
 
 }  // namespace
+
+int Screen::dumps_ = 0;     // numbered across showings (iOS: again after Exit Game)
 
 bool game_ready(int game, std::string const &data_dir)
 {
