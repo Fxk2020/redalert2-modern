@@ -28,7 +28,9 @@
 #include <archive.h>
 #include <archive_entry.h>
 #include <locale.h>
-#include <xlocale.h>
+#ifdef __APPLE__
+#include <xlocale.h>   // newlocale and uselocale (glibc has them in locale.h)
+#endif
 #endif
 #if defined(__linux__)
 #include <unistd.h>   // rmdir (the Mac's headers bring it in)
@@ -265,6 +267,7 @@ bool unpack_libarchive_here(const std::string &path, const std::string &folder)
 bool unpack_libarchive(const std::string &path, const std::string &folder)
 {
     locale_t utf8 = newlocale(LC_CTYPE_MASK, "UTF-8", (locale_t)0);
+    if (!utf8) utf8 = newlocale(LC_CTYPE_MASK, "C.UTF-8", (locale_t)0);   // glibc's name (it has no bare "UTF-8")
     locale_t was = utf8 ? uselocale(utf8) : (locale_t)0;
     bool ok = unpack_libarchive_here(path, folder);
     if (utf8) {
@@ -275,7 +278,7 @@ bool unpack_libarchive(const std::string &path, const std::string &folder)
 }
 #endif
 
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__linux__)
 // Unpacks a mod's archive into folder: our own reader for a .zip, libarchive (where built) for a .rar and
 // for a .zip our reader cannot read (ZIP64, another method).
 bool unpack(const std::string &path, const std::string &folder)
