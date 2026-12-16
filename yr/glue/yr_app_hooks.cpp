@@ -85,8 +85,8 @@ extern "C" int ra2_native_team_button_at(int x, int y)
 //     click can reach now: the commands' buttons (FUN_006CFD40, TabClass::Get_Button) in the gadget list (shown
 //     while the bar is open; a greyed one is listed too, so a tap beside it is not sent to its neighbour) and the
 //     thumb shown (ButtonA, the close thumb, on the open bar; ButtonB, the open thumb, on the closed one).
-//   ra2_native_object_at: would a click at this game pixel take an object (Tactical::Get_Selectable_Object,
-//     the click's own pick)? 0 outside the tactical view.
+//   ra2_native_object_at: would a click at this game pixel take a techno (Tactical::Get_Selectable_Object,
+//     the click's own pick; terrain objects do not count)? Its RTTI + 1, else 0 (also outside the view).
 struct CommandBarStatics {   // tab.cpp
 	static ShapeButtonClass Buttons[25];
 	static ShapeButtonClass ButtonA;
@@ -128,7 +128,8 @@ extern "C" int ra2_native_object_at(int x, int y)
 	Tactical * tactical = TacticalMap;
 	Rect const & view = TacticalRect;
 	if (tactical == NULL || x < view.X || y < view.Y || x >= view.X + view.Width || y >= view.Y + view.Height) return 0;
-	return tactical->Get_Selectable_Object(Point2D(x - view.X, y - view.Y)) != NULL;
+	ObjectClass * object = tactical->Get_Selectable_Object(Point2D(x - view.X, y - view.Y));
+	return object != NULL && object->Is_Techno() ? object->What_Am_I() + 1 : 0;
 }
 
 // Test scaffolding (lane N3): an input script's point "@cmd=<command>" is the middle of the command

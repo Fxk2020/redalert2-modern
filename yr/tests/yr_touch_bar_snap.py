@@ -10,7 +10,8 @@ button's height (16 rows) above them:
   frame 150  a tap 10 rows above the button (26 above its middle): the empty team takes the first tank;
   frame 300  a hold 8 rows above it, 20 pixels left of its middle: the team becomes the second tank;
   frame 480  a tap 4 rows above it, 20 pixels right of its middle: the team, the second tank alone, selected.
-Two taps that must stay where they are: frame 520, 24 rows above the button (past the zone), and frame 540,
+A unit at the map's edge there takes the tap (the rule: units come first); the skirmish's start positions
+vary, so such a run is played again (up to three runs). Two taps that must stay where they are: frame 520, 24 rows above the button (past the zone), and frame 540,
 the middle of the map. The groups are yr_touch_team.py's.
 
   yr_touch_bar_snap.py --binary <yr-native> --data-dir <game folder> --work <dir>
@@ -67,9 +68,16 @@ def main():
     env.pop('RA2_NATIVE_FORCE_END', None)
     cmd = [a.binary, '--data-dir', a.data_dir, '--run-to=never', '--run-seconds=%d' % a.seconds,
            '--write-dir=' + os.path.join(a.work, 'w'), '--input-script=' + script, '--game-args=-noaudio -CD.']
-    with open(os.path.join(a.work, 'run.log'), 'w') as log:
-        game_process.run(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=a.seconds + 120)
-    text = open(os.path.join(a.work, 'run.log'), errors='replace').read()
+    for attempt in range(3):
+        with open(os.path.join(a.work, 'run.log'), 'w') as log:
+            game_process.run(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=a.seconds + 120)
+        text = open(os.path.join(a.work, 'run.log'), errors='replace').read()
+        # The skirmish's start positions vary: a unit of the player's can stand at the map's bottom-left
+        # edge, where a tap is the unit's, not the bar's (touch_snap's rule). Played again then.
+        blocked = re.findall(r'^touch: tap at .* on an object .*$', text, re.M)
+        if not blocked:
+            break
+        print('attempt %d: %s: played again' % (attempt + 1, blocked[0]))
     groups = [m.group(1).split() for m in GROUPS.finditer(text)]
     failures = []
     want = [(['0', '-1*'], 'a tap above Team 1: the empty team takes the first tank'),

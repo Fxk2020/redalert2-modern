@@ -460,7 +460,7 @@ set_tests_properties(yr-native-touch-team PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT
 add_test(NAME yr-native-touch-bar-snap COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/yr/tests/yr_touch_bar_snap.py"
          --binary $<TARGET_FILE:yr-native> --data-dir "${RA2_NATIVE_YR_DATA_DIR}"
          --work "${CMAKE_CURRENT_BINARY_DIR}/yr-touch-bar-snap")
-set_tests_properties(yr-native-touch-bar-snap PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240)
+set_tests_properties(yr-native-touch-bar-snap PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
 
 # ctest yr-native-type-select (lane N3): the command bar's TypeSelect button and the TypeSelect key select
 # every unit of the selected type (glue/uicmnds_native.inc's stand-in; yr/tests/yr_type_select.py)

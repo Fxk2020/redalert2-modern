@@ -1255,7 +1255,7 @@ int touch_team_button(float x, float y)
 // in a bar 32 rows tall, and taps missed them): a tap that lands on none of the bar's buttons but within
 // half a button's height of them (above, into the map, and to either side), or anywhere below them in
 // the bar, is moved to the middle of the nearest button, at most one button's height away. Above the
-// buttons only when the click there would take no object (the map's units come first). Measured in
+// buttons only when the click there would take no unit, infantry, aircraft or building (they come first). Measured in
 // window points, so map zoom (the bar keeps the base scale while the view is zoomed), the render scale
 // and Game interface size leave the zones the size of the buttons as shown. The buttons and the object
 // test are the game's (ra2_native_command_bar_buttons, ra2_native_object_at: ra2/glue/tab_native.inc,
@@ -1313,8 +1313,8 @@ bool touch_snap(float *x, float *y)
         if (best < 0 || d < best_d) { best = i; best_d = d; }
     }
     if (best < 0 || best_d > size) return false;
-    if (ty < top && ra2_native_object_at((int)*x, (int)*y)) {
-        fprintf(stderr, "touch: tap at %.0f,%.0f near the command bar is on an object: not snapped\n", *x, *y);
+    if (int kind = ty < top ? ra2_native_object_at((int)*x, (int)*y) : 0) {
+        fprintf(stderr, "touch: tap at %.0f,%.0f near the command bar is on an object (RTTI %d): not snapped\n", *x, *y, kind - 1);
         return false;
     }
     const int *b = r + 4 * best;
