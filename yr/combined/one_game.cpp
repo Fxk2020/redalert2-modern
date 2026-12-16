@@ -237,6 +237,8 @@ bool launched_as_app()
     return GetConsoleWindow() == nullptr;
 #elif RA2_NATIVE_ONE_EXECUTABLE && defined(__APPLE__) && TARGET_OS_IPHONE
     return true;
+#elif defined(__linux__)
+    return false;   // no app bundle to tell by on Linux: --launcher or RA2_NATIVE_LAUNCHER=1 shows the launcher
 #else
     char buf[4096];
     uint32_t size = sizeof buf;
