@@ -294,7 +294,6 @@ void set_fullscreen(bool on)
 }
 bool is_fullscreen() { return window && (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0; }
 
-
 // The window in points for a game resolution: the game's pixels at one
 // point each (two device pixels on a Retina display), smaller only when that
 // does not fit the display's usable area.
@@ -316,21 +315,7 @@ bool widescreen_on()
     // window's own layout (native-enhancements-newgame: the window widened for the sidebar column).
     static const char *env = getenv("RA2_NATIVE_WIDESCREEN");
     if (env && *env == '0') return false;
-    if (env && *env == '1') return true;
-    // The window follows the mode, not the mode the window (aquasock, 2026-12-08; agreed with
-    // wormeyman). Upstream keeps this off everywhere but the Mac app: `widescreen` is assigned only
-    // under `#if defined(__APPLE__)`, so on Linux the game keeps its own modes and a picture that
-    // does not match the window is letterboxed, centred.
-    //
-    // This reverses 8e7073c / bb264ec, which made a played Linux desktop follow its window. That
-    // behaviour has a failure mode: drag the window taller than wide and the mode derived from its
-    // aspect is a portrait one (816x1080 for a 938x1046 window), which at render scale 2 is a
-    // 1464-wide picture drawn into a 938-wide window -- the picture 1.5x the window in each
-    // direction, clipped and distorted. RA2 has no portrait layout. It also fed a mode-change loop
-    // (the target derived from the window's aspect, each change nudging the window, the aspect
-    // turning enough to flip the target back), which is why this removes the loop at the source
-    // rather than damping it. RA2_NATIVE_WIDESCREEN=1 still asks for the old behaviour (tests).
-    return widescreen;
+    return widescreen || (env && *env == '1');
 }
 void fit_window(int width, int height)
 {
@@ -824,33 +809,6 @@ int toggle_at(float wx, float wy)
     return -1;
 }
 
-// Linux: a desktop window has no fixed output mode to sit inside, so a start sizes the window to the
-// screen's usable area and the game's mode follows it (widescreen_on). Without this the window opened
-// at the game's own small start mode and stayed there: widescreen's "the window is the player's" rule
-// stops the mode change resizing it, so an 800x600 window never grew to the display.
-// Test overrides win: RA2_NATIVE_WINDOW_SIZE and RA2_NATIVE_WINDOW_ZOOM name the size a test wants,
-// and the tests that compare layouts depend on getting exactly that.
-void size_window_to_desktop()
-{
-    if (!window || !widescreen_on()) return;
-    if (getenv("RA2_NATIVE_WINDOW_SIZE") || getenv("RA2_NATIVE_WINDOW_ZOOM")) return;
-    // Not for a scripted run: its clicks are game pixels recorded against a known picture, and a window
-    // as large as the desktop moves the menus and the mode out from under them (wormeyman's #4: on a
-    // 2560x1412 desktop the app window became 2560x1412, the mode widened to 1392x768 and the menus
-    // moved 184 px, so lan_pair and menu-movie missed). A --run-to run is excluded by widescreen_on
-    // already; this covers --app with an input script.
-    if (getenv("RA2_NATIVE_INPUT_SCRIPT")) return;
-    SDL_DisplayID display = SDL_GetDisplayForWindow(window);
-    SDL_Rect usable;
-    if (!display || !SDL_GetDisplayUsableBounds(display, &usable)) return;
-    if (usable.w <= 0 || usable.h <= 0) return;
-    int h = usable.h - 28;     // the title bar, as fit_window leaves it
-    if (h < 240) h = usable.h;
-    SDL_SetWindowSize(window, usable.w, h);
-    window_sized = true;       // the player's size: fit_window must not shrink it back
-    window_resized_ms = SDL_GetTicks();
-}
-
 void *create_window(const char *title, int width, int height)
 {
     if (!renderer) {
@@ -868,9 +826,6 @@ void *create_window(const char *title, int width, int height)
         if (renderer) ra2_enhancements_start();     // the saved enhancement settings (off by default)
         if (window) {
             SDL_SetWindowMinimumSize(window, 320, 240);
-#if defined(__linux__)
-            size_window_to_desktop();
-#endif
             fit_window(width, height);
             // RA2_NATIVE_WINDOW_SIZE=<w>x<h> (tests): the window at that size in points afterwards,
             // as a player's resize would leave it (widescreen's ctest).

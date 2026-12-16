@@ -255,11 +255,15 @@ build_linux_one() {
   need cmake "install CMake 3.24 or later"
   need ninja "install Ninja and put it on PATH"
   need python3 "install Python 3"
-  need clang "install clang"
-  need ld.lld "install lld"
+  need "$(pick_cc)" "install clang with libc++ (sudo apt install clang libc++-dev libc++abi-dev)"
+  need "$(pick_ld)" "install lld (sudo apt install lld)"
   local mingw; mingw=$(llvm_mingw)
   local b="${RA2_BUILD_DIR:-build/linux-one}"
+  local cxx c; cxx=$(pick_cc); c=$(pick_cxx_as_c "$cxx")
+  # The same compilers and libc++ flags as build_linux (see there).
   RA2_LLVM_MINGW="$mingw" cmake -S . -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=Release -DRA2_LLVM_MINGW="$mingw" \
+        -DCMAKE_C_COMPILER="$c" -DCMAKE_CXX_COMPILER="$cxx" -DCMAKE_ASM_COMPILER="$c" \
+        -DCMAKE_CXX_FLAGS="-stdlib=libc++" -DCMAKE_EXE_LINKER_FLAGS="-stdlib=libc++ -fuse-ld=lld" \
         -DRA2_NATIVE_YR=ON -DRA2_NATIVE_COMBINED=ON "$@"
   RA2_LLVM_MINGW="$mingw" cmake --build "$b" --target ra2yr-native ra2-engine yr-engine
   echo "Built: $b/ra2yr-native (ra2-engine.so, yr-engine.so beside it)"

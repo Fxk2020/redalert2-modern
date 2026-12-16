@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The native x86_64 Linux build (lane L1), included by CMakeLists.txt when the target is Linux. Red Alert 2 alone for
-# now (Yuri's Revenge and the combined app are not wired). The games' units, the port and the SDL3 host are the macOS
-# build's sources: Linux is LP64 like the Mac, so the units take the Mac's flags without -arch arm64
+# The native x86_64 Linux build (lane L1), included by CMakeLists.txt when the target is Linux: Red Alert 2, Yuri's
+# Revenge (yr/yr.cmake) and the combined app (yr/combined.cmake). The games' units, the port and the SDL3 host are
+# the macOS build's sources: Linux is LP64 like the Mac, so the units take the Mac's flags without -arch arm64
 # (ra2_probe.py --target linux). ELF names carry no leading underscore, as Windows COFF, so the sources that name
 # symbols in assembler labels are compiled from the Windows build's copies (tools/coff_asm_labels.py,
 # yr/tools/yr_coff.py) and the link tools read them as on Windows; C++ names keep the Itanium (Mac) mangling.

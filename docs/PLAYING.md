@@ -142,9 +142,11 @@ There are two ways to play on Linux: the native build, from source, and the Wind
 ### The native Linux build
 
 RA2 built for 64-bit **Linux on x86_64**, with no Wine and no emulation. It is built from source; the packages and
-steps are in `docs/linux-port-notes.md` (Building). It is the least tested of the targets: in the automated checks it reaches the main menu,
-plays skirmishes, and saves a skirmish and loads it back on Linux. The campaign and LAN games have not been played
-on Linux, and saves have not been moved between Linux and the Mac or Windows versions.
+steps are in `docs/linux-port-notes.md` (Building). **The Linux build is built and tested by contributors. The
+maintainer has not tested it.** In the automated checks it reaches the main menu, plays skirmishes and a two-player
+LAN game, and saves and loads games. Red Alert 2 saves have gone both ways between Linux and the Mac and Windows
+versions, and Yuri's Revenge saves between Linux and the Mac. Some Yuri's Revenge checks still fail on Linux
+(`docs/linux-port-notes.md`, Known issues).
 
 ```
 ./build.sh linux
@@ -208,11 +210,13 @@ under Wine on Linux, and Steam's Proton, have not been checked yet.
 - **Yuri's Revenge is more of a preview than Red Alert 2,** for the reasons above.
 - **Movies** need `BINKW32.DLL` in the game folder. Without it they play black on Mac, Windows and Linux.
 - **Windows** was tested under Wine and once on a real PC. High-DPI screens and fullscreen have had little testing.
-- **Linux** (the native build) has been run through the menus and skirmishes, with sound, by the automated checks.
-  A skirmish save written on Linux loads back on Linux. Saves have not been exchanged with the Mac or Windows versions
-  in either direction, so a save made on Linux has not been shown to open there, or theirs here. Saves made by the
-  original game have not been loaded on Linux either. The campaign, LAN and the Enhancements page are untested.
-  A run started from a script or over a remote session should set `RA2_NATIVE_IGNORE_FOCUS=1`.
+- **Linux** (the native build) is built and tested by contributors, not by the maintainer. The automated checks run
+  it through the menus, skirmishes and a two-player LAN game, with sound. Red Alert 2 saves have gone both ways
+  between Linux and the Mac and Windows versions, and saves made by the original game load on Linux. Yuri's Revenge
+  saves have gone both ways between Linux and the Mac, but not yet between Linux and Windows. Some Yuri's Revenge
+  checks still fail on Linux (`docs/linux-port-notes.md`, Known issues). A firewall that drops incoming UDP (ufw's
+  default on some distributions) hides LAN games from each other. A run started from a script or over a remote
+  session should set `RA2_NATIVE_IGNORE_FOCUS=1`.
 - **iPhone/iPad:** the first start needs about 2 GB of game files copied onto the device. After you quit to the menu
   with Exit Game, the screen may stay black. Close and reopen the app.
 - **Mac:** on very long loads the pointer may show the spinning wheel for a moment. A game folder on a slow network

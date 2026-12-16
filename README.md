@@ -55,10 +55,11 @@ On a Mac with Apple silicon:
 | `./build.sh all` | mac, mac-one, ios simulator, windows, yr-windows and windows-one in turn |
 | `packaging/make_release.sh` | `dist/`: the binary release (Mac zip, Windows zip, unsigned iOS .ipa, notes, SHA-256 sums; players: `docs/PLAYING.md`) |
 
-**Linux (x86_64) is new and less proven.** It is built from source with clang, libc++ and lld. Its automated checks
-reach the menus, play skirmishes, and save a skirmish and load it back on Linux. Saves have **not** been exchanged
-with the Mac or Windows builds in either direction, and the campaign, LAN and the Enhancements page have not been
-exercised on Linux (`docs/linux-port-notes.md`).
+**Linux (x86_64) is built and tested by contributors. The maintainer has not tested it.** It is built from source
+with clang, libc++ and lld, and there is no Linux download yet. Its automated checks reach the menus, play skirmishes
+and a two-player LAN game, and save and load games. Red Alert 2 saves have gone both ways between Linux and the Mac
+and Windows builds, and Yuri's Revenge saves between Linux and the Mac. Some Yuri's Revenge checks still fail on
+Linux; `docs/linux-port-notes.md` lists them.
 
 Prerequisites (the script downloads and installs nothing):
 

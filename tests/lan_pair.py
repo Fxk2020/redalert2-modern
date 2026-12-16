@@ -194,14 +194,7 @@ def joiner_script(frames, background=False, randmap=False):
 
 
 def skirmish_script():
-    # The skirmish must be started through the menus: --skirmish does not launch one (it only makes
-    # Select_Game answer false once a game has run, so the run ends after it), and the wrapper the
-    # code comments name -- tools/ra2_skirmish_wrap.py -- does not exist in this tree or upstream.
-    # So: Single Player, Skirmish, Start Game, at 1024x768 (the window's own mode, measured on this
-    # machine's menu dumps; Network, which the host script clicks at 834,388, sits between them in
-    # the same column, which is what fixes the scale).
-    menu = ['s1+1500 click 834 303', 's2+2000 click 834 389', 's3+3000 click 834 346']
-    return menu + ['%d %s' % e for e in EDGE] + ['700 quit']
+    return ['%d %s' % e for e in EDGE] + ['700 quit']
 
 
 class Instance:

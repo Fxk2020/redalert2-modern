@@ -2,20 +2,27 @@
 
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
-Status (2026-12-08): `./build.sh linux` (Red Alert 2) and `./build.sh linux-one` (both games behind the one-game host)
-build and link on x86_64 Linux, and both reach their main menus with the Steam game files. On a CachyOS desktop the `static`
-and `ra2-quick` checks run: 18 of 21 pass, the two routes that need the install's own saves skip (Steam's copy has
-none), and one picture check fails (`ra2-native-pause-screen`, below). Of the 28 `ra2-main` checks 23 pass, the three
-touch-crossing ones skip, and `ra2-main-menu-movie` and `ra2-main-lan-pair` fail (below). Saves: a skirmish
-saved on Linux in the original's format loads back on Linux (`ra2-native-save`, `ra2-native-combatsave`); loading the
-original game's own saves (`ra2-native-resave`, `ra2-native-original`) was skipped, and no save has gone between Linux
-and the Mac or Windows in either direction. No game has been played to the end. The Mac and Windows paths are meant to be unchanged: the
-link and data tools' Mac and Windows outputs were compared byte for byte before and after, but the Mac and Windows
-targets have not been rebuilt with these changes.
+Status (2026-12-15, on 0.1.5): the Linux build is built and tested by contributors. The maintainer has not tested it.
+`./build.sh linux` (Red Alert 2) and `./build.sh linux-one` (both games behind the one-game host) build and link on
+x86_64 Linux, and both games reach their main menus with the Steam game files.
+
+On a CachyOS desktop (a 1920x1080 display at 1x), every `ra2-quick` and `ra2-main` check passes or skips: 22 of 24
+and 25 of 28 pass. The two routes that need the install's own saves skip (Steam's copy has none), and so do the three
+touch-crossing routes. `ra2-main-lan-pair` passes with `RA2_LAN_PAIR_PORT` set to a port the firewall allows. The
+branch has 163 checks. The last full run (2026-12-11, before the rebase) had 14 failures. Two of them pass now, and
+the other 12 (the Yuri's Revenge and one-game rows) were run again on 0.1.5: 4 pass and 8 still fail (Known issues,
+below).
+
+Saves (with the 0.1.2 Mac and Windows builds): Red Alert 2 saves went both ways between Linux and Windows 11, Windows
+under Wine, and the Mac. Yuri's Revenge saves went both ways between Linux and the Mac. Yuri's Revenge saves between
+Linux and Windows have not been tried. Saves made by the original game (Steam's game.exe on Windows) load on Linux and
+save again (`ra2-native-original`, `ra2-native-resave`, run with such a save in the game folder). The Mac and Windows
+paths are meant to be unchanged: the link and data tools' Mac and Windows outputs were compared byte for byte before
+and after, but the Mac and Windows targets have not been rebuilt with these changes.
 
 ## Building
 
-Checked on CachyOS (Arch based) with clang 23.1.5, lld, CMake 4.5.1 and the system SDL3 (3.4.22). aquasock's port
+Checked on CachyOS (Arch based) with clang 23.1.7, lld, CMake 4.5.1 and the system SDL3 (3.4.22). aquasock's port
 built on Ubuntu 26.04 with its packages (their README, github.com/aquasock/redalert2-modern):
 
 ```
@@ -105,25 +112,40 @@ the install they were written against. Steam's RA2.INI says 640x480, so on Linux
   offered on Linux (no ELF `ld -r` that hides names, and no `__cxa_finalize_ranges` in glibc). gdb cannot read an
   engine loaded from a memfd; force the fallback to debug.
 
+## Known issues
+
+These Yuri's Revenge checks fail on Linux (2026-12-15, on 0.1.5, at 1x on a 1920x1080 display):
+
+- `yr-native-skirmish-smoke`, `yr-native-zoom-abort`: after a skirmish is aborted, the skirmish setup is not shown
+  again (4 dialogs shown).
+- `yr-native-skirmish-score`: the score screen never shows (the dialogs stop at MainMenu, SinglePlayerMenu,
+  SkirmishGame).
+- `yr-native-controls`: with the modern control scheme, a right click on open ground gives no move order, a Shift
+  click on a build icon does not queue five, and a double click on a tank does not select the tanks on the screen.
+- `yr-native-map-zoom`: at Map zoom 2x the game's mode is not made twice the window's (render scale 2), the view is
+  never half the window's tactical area, and the in-game menu is not laid out at the window's size.
+- `yr-native-interface-size`: at Game interface size 1.5x the new game's sidebar surface is not 400 of 600 rows, and
+  the play window is 1365x800 where 884 wide is expected. This and `yr-native-map-zoom` failed the same way on a 2x
+  display, so the display's scale is not the cause.
+- `yr-native-lan-lobby`, `yr-native-lan-pair`: the second game never lists the host's game. The test machine's
+  firewall (ufw) drops the default ports, and these scripts have neither the firewall skip nor the
+  `RA2_LAN_PAIR_PORT` setting that `tests/lan_pair.py` has. Giving them both is a follow-up.
+
+Passing again on 0.1.5: `yr-native-campaign-won-sov07` (a crash, fixed by `-fno-lifetime-dse`), `mission-soak-yr-soviet`,
+and `yr-native-chrono-swirl` and `one-game-menu-backdrop`, which failed on a 2x display and pass at 1x.
+
 ## Not done yet
 
-- The other ctests on Linux (the campaign replays, resaves, chain, step; the YR and one-game rows), and the
-  AddressSanitizer and UBSan builds.
-- `ra2-main-menu-movie`: its RA2.INI now goes to the XDG data folder (lane L11) and the run reads its 896x634, but
-  in `--app` mode the window is sized to the desktop (bb264ec), widescreen widens the mode to 1112x634, and the
-  route's clicks (at 896x634) miss, so the script stalls until the time limit.
-- `ra2-main-lan-pair`: neither game reaches the network game (being looked at with aquasock).
-- `ra2-native-pause-screen`: the Allied backdrop is lit in 87% of its tiles where the check wants 90% (93.6% on the
-  Mac). The pictures look right; the side the skirmish gives the player may differ with the Steam INI.
-- Saves between Linux and the Mac, Windows and the original executables, in both directions (only Linux to Linux is
-  checked), and LAN games between them.
+- A full run of the 163 checks on 0.1.5 (the last was on 0.1.4), and the AddressSanitizer and UBSan builds.
+- Yuri's Revenge saves between Linux and Windows, and LAN games between Linux and the Mac or Windows.
 - Rebuilding the Mac, iOS and Windows targets with these changes.
-- Packaging (no AppImage or Flatpak).
+- Packaging (no AppImage or Flatpak). aquasock has offered a Linux tarball as a follow-up pull request.
 
 ## Prior art
 
 - aquasock/redalert2-modern (GPL-3.0-or-later): a parallel native Linux port of this tree, combined into this branch.
-  Their commits on this branch: the desktop-sized window (bb264ec), the save-layout tools on any distribution's
+  Their commits on this branch: the desktop-sized window (bb264ec, later turned off: the game keeps its own modes and
+  a picture that does not match the window is letterboxed), the save-layout tools on any distribution's
   clang (709c57a) and `build.sh linux` picking the machine's compiler and linker (4cc95f5). Taken from their port as
   well: the forced dialect header (lane L10), the `platform/linux/` layout and the Ubuntu build notes above. Left
   out: their `_aligned_malloc` (`yr_prelude.h` reads `mm_malloc.h` in its POSIX branch, which needs none) and their
