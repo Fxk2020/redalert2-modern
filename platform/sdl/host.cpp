@@ -276,10 +276,19 @@ void apply_mouse_grab()
     bool fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
     SDL_SetWindowMouseGrab(window, fullscreen);
 }
+// The fullscreen state as it was last changed, for the quit path (Scout1250). `save_app_settings`
+// asks for the window's live state at exit and the window can already be gone by then -- measured:
+// launched with `fullscreen=1`, never toggled, quit, and the settings file got `fullscreen=0`, so
+// the player had to set it again at every start. Every change passes through set_fullscreen, and
+// the window's own SDL_EVENT_WINDOW_ENTER/LEAVE_FULLSCREEN covers the rest, so the latch is as
+// current as the window was.
+bool fullscreen_latched = false;
+
 void set_fullscreen(bool on)
 {
     if (!window) return;
     SDL_SetWindowFullscreen(window, on);
+    fullscreen_latched = on;
     SDL_SyncWindow(window);
     apply_mouse_grab();
     fprintf(stderr, "host: %s\n", on ? "fullscreen" : "windowed");
@@ -1651,6 +1660,7 @@ void pump_events()
             quit();
             break;
         case SDL_EVENT_WINDOW_ENTER_FULLSCREEN: case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+            fullscreen_latched = e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN;
             apply_mouse_grab();
             layout_dirty = true;
             break;
@@ -2898,10 +2908,11 @@ void game_held(bool on)
 
 // The game's own icon on its window (lane C15d: the class icon from the user's game.exe,
 // read at run time): the title bar and the taskbar on Windows. The Mac and iOS apps keep
-// their bundle icons (an SDL window icon would replace the Dock's).
+// their bundle icons (an SDL window icon would replace the Dock's). Linux (lane L7) has no
+// bundle and no icon in the repo, so its window takes game.exe's icon as Windows does.
 void set_window_icon(void *host_window, const uint32_t *argb, int width, int height)
 {
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__linux__)
     SDL_Window *w = (SDL_Window *)host_window;
     SDL_Surface *icon = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_ARGB8888, (void *)argb, width * 4);
     if (w && icon) {
@@ -3083,7 +3094,12 @@ void ra2_sdl_host_release()
     fprintf(stderr, "host: released for the next engine (window kept)\n");
 }
 // The window's fullscreen state at exit (remembered in the settings).
-bool ra2_sdl_host_fullscreen() { return is_fullscreen(); }
+// The latched state, not a live query (Scout1250): at the quit the window is gone or already
+// restored to windowed, and the live answer then is false whatever the player had. The latch is
+// kept current by set_fullscreen and by the window's own enter/leave events, which is every way
+// the state changes; the window's live flag is folded in while it exists, so a fullscreen the
+// host never saw (a window manager's) still counts.
+bool ra2_sdl_host_fullscreen() { return fullscreen_latched || is_fullscreen(); }
 
 // Lane C18: the left button's last press was a touch's (link/native_modern_controls.cpp).
 extern "C" int ra2_host_touch_click(void) { return left_press_touch ? 1 : 0; }

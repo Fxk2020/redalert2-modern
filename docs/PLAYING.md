@@ -2,10 +2,11 @@
 
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
-RA2 runs Red Alert 2 and Yuri's Revenge natively on the Mac, on Windows and on iPhone/iPad. On Linux, the Windows
-build runs under Wine (section 7). RA2 includes no game data. It reads the files of a copy of the game you own.
-This guide covers getting a supported copy, pointing RA2 at it on each platform, and opening the downloads, which
-are not signed by Apple or Microsoft. The release is a **preview**: read the known issues at the end.
+RA2 runs Red Alert 2 and Yuri's Revenge natively on the Mac, on Windows and on iPhone/iPad, and (built from source)
+on Linux. On Linux, the Windows build also runs under Wine (section 7). RA2 includes no game data. It reads the
+files of a copy of the game you own. This guide covers getting a supported copy, pointing RA2 at it on each platform,
+and opening the downloads, which are not signed by Apple or Microsoft. The release is a **preview**: read the known
+issues at the end.
 
 RA2 is an unofficial, fan-made port. It is not affiliated with, endorsed by, or sponsored by Electronic Arts Inc.
 "Command & Conquer" and "Red Alert" are trademarks of Electronic Arts Inc.
@@ -90,6 +91,7 @@ RA2 never changes the game folder. Its own files are kept here:
 | --- | --- | --- |
 | Mac | `~/Library/Application Support/RA2Native` | `~/Library/Logs/RA2Native` |
 | Windows | `%APPDATA%\RA2Native` | `%LOCALAPPDATA%\RA2Native\Logs` |
+| Linux | `~/.config/RA2Native` (settings), `~/.local/share/RA2Native` (saved games) | `~/.local/state/RA2Native/Logs` |
 
 ### 3.1 The settings file
 
@@ -178,9 +180,35 @@ RA2 needs 64-bit **Windows 10 or later**.
    signed. Click **More info**, then **Run anyway**.
 3. If Windows Firewall asks about network access the first time you open a LAN game, allow it on private networks.
 
-## 7. Linux: the Windows build under Wine
+## 7. Opening RA2 on Linux
 
-There is no native Linux build yet. The Windows build runs under Wine.
+There are two ways to play on Linux: the native build, from source, and the Windows download under Wine.
+
+### The native Linux build
+
+RA2 built for 64-bit **Linux on x86_64**, with no Wine and no emulation. It is built from source; the packages and
+steps are in `docs/linux-port-notes.md` (Building). **The Linux build is built and tested by contributors. The
+maintainer has not tested it.** In the automated checks it reaches the main menu, plays skirmishes and a two-player
+LAN game, and saves and loads games. Red Alert 2 saves have gone both ways between Linux and the Mac and Windows
+versions, and Yuri's Revenge saves between Linux and the Mac. Some Yuri's Revenge checks still fail on Linux
+(`docs/linux-port-notes.md`, Known issues).
+
+```
+./build.sh linux
+./build/linux/ra2-native --data-dir "<your game folder>"
+```
+
+- The game folder is the one section 1 describes. Its `BINKW32.DLL` is needed for the movies; without it the movies
+  stay black.
+- The game runs at the resolution picked in its options, as on Windows. In a window or screen of another shape, it
+  shows that resolution with black bars. `RA2_NATIVE_WIDESCREEN=1` makes the resolution follow the window instead.
+- Started from a terminal, RA2 needs `--data-dir` each time, and it writes its INI files and saved games into the
+  game folder. Add `--app` to run it as the app does on the Mac, the same as starting it from the desktop (not from a
+  terminal): its own files then go in the folders the table in section 3 lists, and it never writes into your game
+  folder. Without `--data-dir`, the app asks for the game folder the first time, as in section 3. That first-run
+  prompt has not been tried on Linux yet.
+
+### The Windows build under Wine
 
 **Get the game files.** If you own the Steam copy, Valve's `steamcmd` downloads its Windows files on Linux, with no
 Windows PC. Some distributions package it, and Valve also offers it as a download. Replace `YOUR_NAME`
@@ -225,8 +253,15 @@ under Wine on Linux, and Steam's Proton, have not been checked yet.
   Allied 1, 3, 4 and 5, and Soviet 1, 2, 3, 6 and 7. The other five have not been proven yet. They are not known to
   be broken.
 - **Yuri's Revenge is more of a preview than Red Alert 2,** for the reasons above.
-- **Movies** need `BINKW32.DLL` in the game folder. Without it they play black on Mac and Windows.
+- **Movies** need `BINKW32.DLL` in the game folder. Without it they play black on Mac, Windows and Linux.
 - **Windows** was tested under Wine and once on a real PC. High-DPI screens and fullscreen have had little testing.
+- **Linux** (the native build) is built and tested by contributors, not by the maintainer. The automated checks run
+  it through the menus, skirmishes and a two-player LAN game, with sound. Red Alert 2 saves have gone both ways
+  between Linux and the Mac and Windows versions, and saves made by the original game load on Linux. Yuri's Revenge
+  saves have gone both ways between Linux and the Mac, but not yet between Linux and Windows. Some Yuri's Revenge
+  checks still fail on Linux (`docs/linux-port-notes.md`, Known issues). A firewall that drops incoming UDP (ufw's
+  default on some distributions) hides LAN games from each other. A run started from a script or over a remote
+  session should set `RA2_NATIVE_IGNORE_FOCUS=1`.
 - **iPhone/iPad:** the first start needs about 2 GB of game files copied onto the device. The import shows no
   progress while it copies: wait for the launcher to come back.
 - **Mac:** on very long loads the pointer may show the spinning wheel for a moment. A game folder on a slow network

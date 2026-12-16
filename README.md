@@ -53,8 +53,15 @@ On a Mac with Apple silicon:
 | `./build.sh mac-one` | `build/mac/RA2YR.app`: Red Alert 2 and Yuri's Revenge in one Mac app |
 | `./build.sh windows` / `yr-windows` | `build/windows/RA2Native.exe` / `YRNative.exe` (each self-contained) |
 | `./build.sh windows-one` | `build/windows-one/RA2/`: both games for Windows, `RA2.exe` (the folder is the app) |
+| `./build.sh linux` / `linux-one` | on an x86_64 Linux host: `build/linux/ra2-native` / `build/linux-one/ra2yr-native` with `ra2-engine.so` and `yr-engine.so` (needs libc++ and lld; packages and notes: `docs/linux-port-notes.md`; playing: `docs/PLAYING.md` section 7) |
 | `./build.sh all` | mac, mac-one, ios simulator, windows, yr-windows and windows-one in turn |
 | `packaging/make_release.sh` | `dist/`: the binary release (Mac zip, Windows zip, unsigned iOS .ipa, notes, SHA-256 sums; players: `docs/PLAYING.md`) |
+
+**Linux (x86_64) is built and tested by contributors. The maintainer has not tested it.** It is built from source
+with clang, libc++ and lld, and there is no Linux download yet. Its automated checks reach the menus, play skirmishes
+and a two-player LAN game, and save and load games. Red Alert 2 saves have gone both ways between Linux and the Mac
+and Windows builds, and Yuri's Revenge saves between Linux and the Mac. Some Yuri's Revenge checks still fail on
+Linux; `docs/linux-port-notes.md` lists them.
 
 Prerequisites (the script downloads and installs nothing):
 
