@@ -21,10 +21,41 @@ set(ra2_engine_link_options "LINKER:-exported_symbol,_ra2_engine_main")
 # The thin host's launcher (lane P106, issue #9): the screen before either game, in each thin host
 # (ra2yr-native, RA2.exe, ra2yr-one); it reads the game folder with the setup's checks (game_files.hpp,
 # ra2port/game_builds.hpp).
-set(ra2_launcher_sources "${CMAKE_CURRENT_SOURCE_DIR}/platform/sdl/launcher.cpp")
+# Round 2 (the themed launcher): its fonts and stb_truetype come from RA2_LAUNCHER_ASSETS (default
+# toolchains/launcher-assets), downloaded once like the SDL source and checked here by SHA-256
+# (cmake/launcher_assets.txt: each file's upstream and digest; tools/fetch_launcher_assets.sh fetches them). The
+# fonts are built into the thin host (launcher_fonts.c, #embed); their licences are in packaging/licenses.
+set(RA2_LAUNCHER_ASSETS "" CACHE PATH "Folder with the launcher's fonts and stb_truetype.h (cmake/launcher_assets.txt)")
+set(ra2_launcher_assets "${RA2_LAUNCHER_ASSETS}")
+if(NOT ra2_launcher_assets)
+  set(ra2_launcher_assets "${CMAKE_CURRENT_SOURCE_DIR}/toolchains/launcher-assets")
+endif()
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/launcher_assets.txt" ra2_launcher_asset_lines REGEX "^[^#]")
+foreach(line IN LISTS ra2_launcher_asset_lines)
+  string(REGEX MATCHALL "[^ ]+" fields "${line}")
+  list(GET fields 0 asset_name)
+  list(GET fields 1 asset_sha)
+  set(asset "${ra2_launcher_assets}/${asset_name}")
+  if(NOT EXISTS "${asset}")
+    message(FATAL_ERROR "The launcher's ${asset_name} is not in ${ra2_launcher_assets}: set RA2_LAUNCHER_ASSETS to the folder "
+                        "tools/fetch_launcher_assets.sh fills (README \"Building\")")
+  endif()
+  file(SHA256 "${asset}" got)
+  if(NOT got STREQUAL asset_sha)
+    message(FATAL_ERROR "${asset} is not the pinned file (SHA-256 ${got}, expected ${asset_sha}; cmake/launcher_assets.txt)")
+  endif()
+endforeach()
+set(ra2_launcher_sources "${CMAKE_CURRENT_SOURCE_DIR}/platform/sdl/launcher.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/platform/sdl/launcher_text.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/platform/sdl/launcher_art.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/platform/sdl/launcher_fonts.c")
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/platform/sdl/launcher_fonts.c" PROPERTIES
+  COMPILE_OPTIONS "--embed-dir=${ra2_launcher_assets}"
+  OBJECT_DEPENDS "${ra2_launcher_assets}/Oxanium-Bold.ttf;${ra2_launcher_assets}/Oxanium-SemiBold.ttf;${ra2_launcher_assets}/IBMPlexSans-Regular.ttf;${ra2_launcher_assets}/IBMPlexMono-Regular.ttf")
 function(ra2_thin_host_launcher target)
   target_sources(${target} PRIVATE ${ra2_launcher_sources})
   target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/port/include" "${CMAKE_CURRENT_SOURCE_DIR}/platform/sdl")
+  # stb_truetype.h for launcher_text.cpp alone (a -isystem folder holding nothing else of ours).
+  target_include_directories(${target} SYSTEM PRIVATE "${ra2_launcher_assets}")
 endfunction()
 
 # Each game's SDL host compiled as an engine (main.cpp's main becomes ra2_engine_main). The Apple

@@ -14,6 +14,9 @@ dialog). The cases (each its own settings file; RA2_NATIVE_LAUNCHER_DRY=1 ends t
   test-run     --run-to: no launcher (every harness's run)
   folder       no folder saved: Choose Folder answered with a folder that is not the game's (refused, named), then
                with the game's (saved as data_dir, both games' states checked again), then Quit: nothing started
+  backdrop     (with the installed game) the game's shell backdrop read from its ra2.mix (MNSCRNL.SHP, SHELL.PAL)
+               and drawn; with RA2_NATIVE_LAUNCHER_BACKDROP=0 the fallback instead: the two screens differ behind
+               the panel, and the panel's title is drawn (bright text pixels) in both
   play         (with the installed game) --launcher, Red Alert 2 clicked: the engine starts and reaches its
                first frames on the launcher's window
 
@@ -33,6 +36,38 @@ import game_process  # noqa: E402
 
 RA2_MIX = ['ra2.mix', 'language.mix', 'multi.mix', 'theme.mix']
 YR_MIX = ['ra2md.mix', 'langmd.mix', 'multimd.mix', 'thememd.mix']
+
+
+class Bmp:
+    """An uncompressed 24/32-bit BMP (SDL_SaveBMP)."""
+
+    def __init__(self, path):
+        d = self.data = open(path, 'rb').read()
+        self.offset = int.from_bytes(d[10:14], 'little')
+        self.width = int.from_bytes(d[18:22], 'little', signed=True)
+        h = int.from_bytes(d[22:26], 'little', signed=True)
+        self.bottom_up, self.height = h > 0, abs(h)
+        self.step = int.from_bytes(d[28:30], 'little') // 8
+        self.stride = (self.width * self.step + 3) & ~3
+
+    def pixel(self, x, y):
+        row = self.height - 1 - y if self.bottom_up else y
+        i = self.offset + row * self.stride + x * self.step
+        return self.data[i + 2], self.data[i + 1], self.data[i]
+
+    def samples(self, x, y, w, h):
+        for j in range(int(y), int(y + h), 3):
+            for i in range(int(x), int(x + w), 3):
+                if 0 <= i < self.width and 0 <= j < self.height:
+                    yield self.pixel(i, j)
+
+    def mean(self, x, y, w, h):
+        px = list(self.samples(x, y, w, h))
+        return tuple(round(sum(p[c] for p in px) / max(1, len(px)), 1) for c in range(3))
+
+    def bright_share(self, x, y, w, h):
+        px = list(self.samples(x, y, w, h))
+        return sum(1 for p in px if min(p) > 200) / max(1, len(px))
 
 
 def folder(path, names):
@@ -99,8 +134,9 @@ def main():
         'RA2_NATIVE_LAUNCHER_INPUT': 'wait;click:yr;click:always;click:ra2'})
     check('shown', 'launcher: shown' in text, 'the launcher shows when started as the app')
     check('shown', "launcher: Red Alert 2: available" in text, 'Red Alert 2 available')
-    check('shown', "launcher: Yuri's Revenge: unavailable: Not installed in this folder: missing ra2md.mix" in text,
+    check('shown', "launcher: Yuri's Revenge: unavailable: Not in this folder. Missing: ra2md.mix" in text,
           "Yuri's Revenge greyed, its missing files named")
+    check('shown', 'launcher: backdrop: the fallback (' in text, 'no backdrop from a folder of empty files: the fallback drawn')
     check('shown', 'launcher: yr is unavailable' in text, "a click on Yuri's Revenge does nothing")
     check('shown', 'one-game: dry run: Red Alert 2 not started' in text and code == 0, 'Red Alert 2 chosen')
     s = settings_of(s1)
@@ -144,6 +180,24 @@ def main():
     check('folder', 'launcher: quit' in text and 'dry run' not in text and code == 0, 'Quit starts nothing')
 
     if a.data_dir and os.path.isdir(a.data_dir):
+        shots = {}
+        for name, extra in (('backdrop', {}), ('fallback', {'RA2_NATIVE_LAUNCHER_BACKDROP': '0'})):
+            env = dict(extra, RA2_NATIVE_LAUNCHER='1', RA2_NATIVE_LAUNCHER_INPUT='wait;wait;quit')
+            code, text = run(a, name, ['--data-dir', a.data_dir], os.path.join(a.work, 'settings-' + name), env)
+            shots[name] = os.path.join(a.work, name + '-1.bmp')
+            if name == 'backdrop':
+                check('backdrop', 'launcher: backdrop: MNSCRNL.SHP' in text, "the game's shell backdrop read from ra2.mix")
+            else:
+                check('backdrop', 'launcher: backdrop: the fallback (RA2_NATIVE_LAUNCHER_BACKDROP=0)' in text, 'the fallback asked for')
+            check('backdrop', os.path.exists(shots[name]), '%s: the screen saved' % name)
+        if all(os.path.exists(p) for p in shots.values()):
+            b, f = Bmp(shots['backdrop']), Bmp(shots['fallback'])
+            left_b, left_f = b.mean(0, 0, b.width * 0.5, b.height), f.mean(0, 0, f.width * 0.5, f.height)
+            check('backdrop', abs(left_b[0] - left_f[0]) + abs(left_b[1] - left_f[1]) > 4,
+                  'the backdrop differs from the fallback (left half mean %s / %s)' % (left_b, left_f))
+            for name, img in (('backdrop', b), ('fallback', f)):
+                bright = img.bright_share(img.width * 0.6, 0, img.width * 0.4, img.height * 0.12)
+                check('backdrop', bright > 0.01, '%s: the panel title drawn (%.3f of the corner bright)' % (name, bright))
         env = {'RA2_NATIVE_LAUNCHER_INPUT': 'wait;click:ra2'}
         if a.game_exe:
             env['RA2_GAME_EXE'] = a.game_exe
