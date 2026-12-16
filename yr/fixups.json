@@ -2040,6 +2040,12 @@
    "old": "\t\t\tif (abs_diff > FACING_E && abs_diff < FACING_W && face != FACING_COUNT) {\n\t\t\t\tCellClass * & neighbor = from_pptr[_offsets[face]];\n",
    "new": "\t\t\tif (abs_diff > FACING_E && abs_diff < FACING_W && face != FACING_COUNT && from_pptr[_offsets[face]] != NULL) {   /* native: no cell past the map's edge */\n\t\t\t\tCellClass * & neighbor = from_pptr[_offsets[face]];\n",
    "why": "A train (IsTrain=yes) next to the map's edge: Find_Path_Regular marks the cells behind it as visited and read each neighbour of the start cell through Map.Array without a check; past the edge the slot is null and the read faulted (address 0x32, CellID). Mental Omega's trains hit it in an autopilot skirmish (map 3, frame 4695). A missing neighbour is skipped: there is nothing there to mark."
+  },
+  {
+   "file": "src/partsys.cpp",
+   "old": "\t\tdelete SystemParticles[0];\n\t\tObjectsToDelete.Delete(SystemParticles[0]);\n\t\tSystemParticles.Delete(SystemParticles[0]);",
+   "new": "\t\tParticleClass * particle = SystemParticles[0];   // NATIVE: one particle per pass (gamemd.exe re-read [0] after the delete)\n\t\tSystemParticles.Delete(particle);\n\t\tObjectsToDelete.Delete(particle);\n\t\tdelete particle;",
+   "why": "Bug fix (original bug, gamemd.exe 0x0062E070 has it): ~ParticleSystemClass deleted SystemParticles[0], whose ~ParticleClass already takes it off this system's list (Detach_This_From_All -> ParticleSystemClass::Detach), then dropped the new SystemParticles[0] from ObjectsToDelete and the list without deleting it. Every second particle of a system destroyed while it still had particles (Clear_Scenario's Delete_All_Objects when a game is loaded or a scenario is cleared) was leaked, still in Particles with System pointing at the freed system; anything that later reaches particle->System (a mod's particle code, or the leaked particle's own deletion) reads freed memory. Now each particle is taken off the lists and deleted once, with its system still alive."
   }
 ]
 }
