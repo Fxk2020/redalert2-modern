@@ -275,7 +275,7 @@ bool unpack_libarchive(const std::string &path, const std::string &folder)
 }
 #endif
 
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__linux__)
 // Unpacks a mod's archive into folder: our own reader for a .zip, libarchive (where built) for a .rar and
 // for a .zip our reader cannot read (ZIP64, another method).
 bool unpack(const std::string &path, const std::string &folder)
