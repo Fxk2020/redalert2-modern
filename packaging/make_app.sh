@@ -179,6 +179,35 @@ done
 sh "$here/notices.sh" "$contents/Resources/licenses" ${sdl_licence:+"$sdl_licence"}
 if [ -n "$sdl_licence" ]; then rm -f "$sdl_licence"; fi   # now licenses/SDL3-LICENSE.txt
 
+# The shared notices describe upstream's release binaries. Point this Mac bundle
+# to the fork and retain the original licence and dependency provenance.
+notices="$contents/Resources/licenses"
+fork_url=https://github.com/Fxk2020/redalert2-modern
+source_ref=mac-zh
+source_note="Source snapshot (exact revision unavailable)"
+if [ "$(git -C "$here" rev-parse --show-toplevel 2>/dev/null || true)" = "$(cd "$here/.." && pwd)" ] &&
+   revision=$(git -C "$here" rev-parse --verify HEAD 2>/dev/null); then
+    source_ref=$revision
+    source_note="Source revision"
+    if ! git -C "$here" diff --quiet HEAD -- ..; then
+        source_note="Base revision (local changes present)"
+    fi
+fi
+{
+    sed '/^This build was made from:/,$d' "$notices/SOURCE.txt"
+    printf '\n%s: %s/tree/%s\n' "$source_note" "$fork_url" "$source_ref"
+    printf 'Upstream project: https://github.com/meastes/redalert2-modern\n\n'
+    printf 'See README.md for the Mac build instructions (./rebuild-mac.sh).\n'
+    printf 'The original pinned dependencies are unchanged:\n\n'
+    sed -n '/^  vendor\/ra2-rebuild /,/^$/p' "$notices/SOURCE.txt"
+    printf 'This Mac build uses Clang and SDL3. See THIRD_PARTY.md and the licences in this folder.\n'
+} > "$work/SOURCE.txt"
+grep -q '^  vendor/tibsun ' "$work/SOURCE.txt"
+cp "$work/SOURCE.txt" "$notices/SOURCE.txt"
+sed "s|Source code: https://github.com/meastes/redalert2-modern|Mac fork source: $fork_url|" \
+    "$notices/README.txt" > "$work/README.txt"
+cp "$work/README.txt" "$notices/README.txt"
+
 # Never game data or a game executable in the bundle.
 if find "$app" -type f \( -iname '*.mix' -o -iname '*.exe' -o -iname '*.mmx' -o -iname '*.tlb' -o -iname '*.dll' -o -iname '*.ini' \) | grep -q .; then
     echo "make_app: game files found in the bundle" >&2
