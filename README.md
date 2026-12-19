@@ -6,7 +6,18 @@
 
 > **请自备合法取得的 Windows 版游戏文件。** 仓库仅提供源代码和构建依赖说明。游戏程序、地图、音乐、过场、汉化包及存档均需自行准备。游戏内语言取决于你提供的资源。
 
-## 在 Mac 上编译
+## 直接下载安装（推荐）
+
+前往本仓库的 [Releases 页面](https://github.com/Fxk2020/redalert2-modern/releases) 下载最新版 **`RedAlert2-YR-Mac-arm64.dmg`**（支持 Apple Silicon M1–M5、**macOS 13.0+**，无需安装 Homebrew 或自行编译）：
+
+1. 打开 DMG，将「红色警戒2 尤里的复仇.app」拖入「应用程序」文件夹。
+2. 首次打开若 macOS 提示“无法验证开发者/已损坏”（开源免费构建未经过 Apple 付费公证），在终端执行一次解除下载隔离即可：
+   ```sh
+   xattr -cr "/Applications/红色警戒2 尤里的复仇.app"
+   ```
+3. 打开应用，选择你电脑里的红警 2 / 尤里的复仇游戏目录即可开玩。
+
+## 在 Mac 上自行编译
 
 使用 Apple 芯片和原生 arm64 终端。先安装 [Xcode 命令行工具](https://developer.apple.com/xcode/resources/) 与 [Homebrew](https://brew.sh/zh-cn/)。如果终端中还没有编译器，先运行 `xcode-select --install` 并完成安装。
 
