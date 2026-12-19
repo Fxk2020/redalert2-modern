@@ -5,6 +5,8 @@
 本分支基于 [meastes/redalert2-modern](https://github.com/meastes/redalert2-modern/tree/f94dd5b19484d2bc6df8466c6ab603965c70b114)，原生引擎和跨平台移植来自上游。这里公开的是 **Mac 中文适配与高清显示改动**。本项目为非官方移植，与 Electronic Arts 无关联，未获其背书。
 
 > **请自备合法取得的 Windows 版游戏文件。** 仓库仅提供源代码和构建依赖说明。游戏程序、地图、音乐、过场、汉化包及存档均需自行准备。游戏内语言取决于你提供的资源。
+>
+> **新手必看**：详细保姆级教程（下载安装、解除 macOS 安全提示、Windows 文件与存档导入、画质超分调节、快捷键与常见报错排查）请查阅 👉 **[Mac 中文版完整使用指南（docs/USAGE-Mac-ZH.md）](docs/USAGE-Mac-ZH.md)**。
 
 ## 直接下载安装（推荐）
 
