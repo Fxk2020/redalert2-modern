@@ -8,8 +8,8 @@ or other original data is stored here, and the apps read the player's own instal
 
 On 2026-12-19, Fxk2020 adapted [meastes/redalert2-modern at f94dd5b](https://github.com/meastes/redalert2-modern/tree/f94dd5b19484d2bc6df8466c6ab603965c70b114).
 The native engines, the SDL host and the original build system come from that project. This fork changes
-the Chinese launcher, macOS input, display presets, packaging, game data identification and multibyte text
-handling. It also adds a local Homebrew build entry point, documentation and ignore rules. The change to
+the Chinese launcher, macOS input, display presets, an Apple Silicon Metal FSR1 (EASU + RCAS) GPU super-resolution
+shader, packaging, game data identification and multibyte text handling. It also adds a local Homebrew build entry point, documentation and ignore rules. The change to
 custom map names is applied by `yr/fixups.json` during source generation. Pinned vendor files and their PIN
 lists are unchanged. The launcher uses the system's Chinese fonts on macOS. No system font is redistributed.
 

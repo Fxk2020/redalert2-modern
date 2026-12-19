@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Modified for the macOS Chinese fork by Fxk2020, 2026-12-19. See THIRD_PARTY.md.
 // Enhancements (native additions, not in the original; the Outpost 2 port's model,
 // docs/HANDOFF.md "ENHANCEMENTS MENU MODEL"). Every setting is off by default: with
 // the defaults (and with the ORIGINAL preset) the app looks and behaves as before (iOS: Pinch zoom
@@ -59,8 +60,8 @@ const std::vector<Row> &rows()
          {"1", "1.25", "1.5", "2"}, {"1x", "1.25x", "1.5x", "2x"}, true},
         {"mapzoom", "Map zoom", "The map in play shown larger. From the next game. Below 1x: the zoom row.",
          {"1", "1.25", "1.5", "2"}, {"1x", "1.25x", "1.5x", "2x"}, true},
-        {"scaling", "Picture scaling", "Sharp keeps pixel edges, Nearest is blocky, Smooth softens.",
-         {"sharp", "nearest", "smooth"}, {"Sharp", "Nearest", "Smooth"}, true},
+        {"scaling", "Picture scaling", "Sharp keeps pixel edges, Nearest is blocky, Smooth softens, SuperHD / UltraHD runs Metal FSR1 super-resolution.",
+         {"sharp", "nearest", "smooth", "superhd", "ultra"}, {"Sharp", "Nearest", "Smooth", "SuperHD", "UltraHD"}, true},
         // Lane C12 (from the C11 prototype; the user's "no black bars"): in the menus the
         // 800x600 panel is centred and the rest of the screen is black on a wider or taller
         // screen; Blurred backdrop fills it with the panel itself, enlarged, blurred and
@@ -161,7 +162,8 @@ void set_value(std::map<std::string, std::string> &s, const std::string &key, co
 void apply()
 {
     const std::string &scaling = current["scaling"];
-    ra2_host_set_picture_scaling(scaling == "nearest" ? 1 : scaling == "smooth" ? 2 : 0);
+    int sm = scaling == "nearest" ? 1 : scaling == "smooth" ? 2 : scaling == "superhd" ? 3 : scaling == "ultra" ? 4 : 0;
+    ra2_host_set_picture_scaling(sm);
     ra2_host_set_vsync(current["vsync"] == "on");
     ra2_host_set_menu_fill(current["menufill"] == "backdrop" ? 1 : current["menufill"] == "fit" ? 2 : 0);
 }

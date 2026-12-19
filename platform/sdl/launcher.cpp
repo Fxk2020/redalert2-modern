@@ -156,10 +156,11 @@ public:
         static const std::vector<EnhOption> opts = {
             {"resolution", "游戏分辨率", {"1280x800", "1680x1050", "1920x1200", "2560x1600"},
              {"1280×800 高清", "1680×1050 锐利", "1920×1200 超清", "2560×1600 Retina"}},
+            {"enh_scaling", "画质超分引擎", {"superhd", "ultra", "sharp", "smooth", "nearest"},
+             {"Metal FSR 超清", "Metal 极致锐化", "锐利像素", "柔和抗锯齿", "邻近像素"}},
             {"enh_hdvehicles", "3D 载具超清渲染", {"off", "2", "3"}, {"关闭", "2x 高清", "3x 超清"}},
             {"enh_uisize", "侧边栏界面缩放", {"1", "1.25", "1.5", "2"}, {"1x", "1.25x", "1.5x (推荐)", "2x"}},
             {"enh_menufill", "菜单大屏填充", {"fit", "backdrop", "off"}, {"满屏+光晕", "居中模糊背景", "原始黑边"}},
-            {"enh_scaling", "画面缩放算法", {"sharp", "smooth", "nearest"}, {"锐利像素", "柔和抗锯齿", "邻近像素"}},
             {"enh_zoomgestures", "触控板捏合缩放", {"on", "off"}, {"开启 (0.5x~3x)", "关闭"}},
             {"enh_controls", "操作模式", {"modern", "classic"}, {"现代 (左选右攻)", "经典原版"}},
             {"enh_queuefive", "Shift 批量造5个", {"on", "off"}, {"开启", "关闭"}},
@@ -249,9 +250,9 @@ public:
         // Apply Mac-optimized HD preset defaults once on interactive first launch
         // (left untouched when running scripted tests so test expectations stay intact).
         if (!script_.empty()) return;
-        if (settings_.get("mac_preset_init") == "2") return;
+        if (settings_.get("mac_preset_init") == "3") return;
         apply_mac_preset(true);
-        settings_.set("mac_preset_init", "2");
+        settings_.set("mac_preset_init", "3");
 #endif
     }
 
@@ -263,7 +264,7 @@ public:
             settings_.set("enh_controls", "modern");
             settings_.set("enh_zoomgestures", "on");
             settings_.set("enh_hdvehicles", "3");
-            settings_.set("enh_scaling", "sharp");
+            settings_.set("enh_scaling", "superhd");
             settings_.set("enh_menufill", "fit");
             settings_.set("enh_uisize", "1.5");
             settings_.set("enh_queuefive", "on");
@@ -1255,7 +1256,7 @@ private:
                 SDL_FRect rr = {x, y, cw, row_h};
                 buttons_.push_back({rid, rr, true});
                 bool hot = hover_ == rid || pressed_ == rid;
-                bool is_res = !strcmp(opts[i].key, "resolution");
+                bool is_res = !strcmp(opts[i].key, "resolution") || !strcmp(opts[i].key, "enh_scaling");
                 fill(rr, hot ? rgb(0x3a4554, 0.82f) : is_res ? rgb(0x2b2229, 0.78f) : rgb(0x1f252f, 0.68f));
                 if (is_res) fill({rr.x, rr.y, 0.2f * em, rr.h}, kGold);
                 stroke({{rr.x, rr.y}, {rr.x + rr.w, rr.y}, {rr.x + rr.w, rr.y + rr.h}, {rr.x, rr.y + rr.h}}, true,
@@ -1375,7 +1376,9 @@ private:
             disc(pill.x + 1.05f * em, pill.y + 1.02f * em, pr, kOk);
             text(Font::display_bold, 0.80f * em, pill.x + 1.65f * em, pill.y + 0.55f * em,
                  "APPLE SILICON 原生 ARM64 · 1:1 双引擎", kFg, 0.04f);
-            std::string spec = "分辨率 " + cur_res + "  ·  3D 载具 " + hd_txt + "  ·  侧边栏 " + ui_txt + "x";
+            std::string sc_txt = settings_.get("enh_scaling");
+            std::string sc_label = (sc_txt == "ultra") ? "Metal 极致锐化" : (sc_txt == "superhd") ? "Metal FSR 超清" : "锐利像素";
+            std::string spec = cur_res + " · " + sc_label + " · 3D 载具 " + hd_txt;
             text(Font::ui, 0.72f * em, pill.x + 1.05f * em, pill.y + 1.82f * em, spec, kGold);
 
 #if !LAUNCHER_IMPORTS
@@ -1387,7 +1390,7 @@ private:
                 {"双指滑动：平移战场   ·   双指捏合：视野缩放 (0.5x–3x)", 0},
                 {"Cmd + 左键：等效右键   ·   Option + 滚轮：精细缩放", 0},
                 {"Cmd + F / 回车：无边框全屏   ·   Cmd + +/-/0：缩放重置", 0},
-                {"当前画面：" + cur_res + " 超清 · " + mode_txt + " · 3D 载具 " + hd_txt, 1},
+                {"画质引擎：" + sc_label + " · " + cur_res + " · 侧边栏 " + ui_txt + "x", 1},
             };
             std::vector<std::pair<std::string, int>> tip_lines;
             for (auto const &rt : raw_tips) {

@@ -14,6 +14,9 @@
 #include <string>
 #include <vector>
 #include <atomic>
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 
 #include "ra2port/win32_port.hpp"
 #include "host_os.hpp"
@@ -86,9 +89,315 @@ SDL_Texture *texture = nullptr;
 int tex_w = 0, tex_h = 0;
 // Enhancements (platform/sdl/enhancements.cpp; native additions, off by default): how the
 // game picture is scaled to the window (the original look: SDL_SCALEMODE_PIXELART, sharp
-// pixels at any scale) and whether presents wait for the display (off: the game paces itself).
+// pixels at any scale; plus Apple Silicon Metal FSR1 EASU+RCAS SuperHD/UltraHD shader) and
+// whether presents wait for the display (off: the game paces itself).
 SDL_ScaleMode picture_scale_mode = SDL_SCALEMODE_PIXELART;
+int picture_hd_mode = 0;   // 0 off, 1 Metal FSR1 SuperHD, 2 Metal FSR1 UltraHD
 bool picture_vsync = false;
+
+#if defined(__APPLE__) && !TARGET_OS_IPHONE
+SDL_GPUShader *hd_frag_shader = nullptr;
+SDL_GPURenderState *hd_render_state = nullptr;
+
+// Real-time Apple Silicon Metal Fragment Shader:
+//   1. AMD FSR 1.0 EASU (12-tap Edge-Adaptive Anisotropic Lanczos2 upscaling with anti-ringing clamp)
+//   2. 1px Thin-Stroke Guard (keeps Chinese GAME.FNT glyph strokes & UI lines razor-sharp)
+//   3. AMD FidelityFX RCAS (Robust Contrast-Adaptive Sharpening, zero halos)
+//   4. Tasteful CRT-inspired Filmic Micro-Contrast & Smart Vibrance for Liquid Retina P3 displays
+static const char *kMetalSuperHD_MSL = R"MSL(
+#include <metal_stdlib>
+using namespace metal;
+
+struct FragmentIn {
+    float4 color [[user(locn0)]];
+    float2 uv    [[user(locn1)]];
+};
+
+struct HDParams {
+    float4 tex_info;   // xy = tex width/height, zw = 1/width, 1/height
+    float4 tuning;     // x = rcas_sharpness (0..1), y = easu_strength (0..1), z = clarity (0..1), w = is_alpha_overlay (0/1)
+};
+
+static inline float luma(float3 c) {
+    return dot(c, float3(0.299f, 0.587f, 0.114f));
+}
+
+static inline float4 fetch(texture2d<float> t, int2 p, int2 maxp) {
+    return t.read(uint2(clamp(p, int2(0), maxp)));
+}
+
+static inline void easu_dir(
+    thread float2& dir, thread float& len,
+    float2 pp, bool biS, bool biT, bool biU, bool biV,
+    float lA, float lB, float lC, float lD, float lE
+) {
+    float w = 0.0f;
+    if (biS) w = (1.0f - pp.x) * (1.0f - pp.y);
+    if (biT) w = pp.x * (1.0f - pp.y);
+    if (biU) w = (1.0f - pp.x) * pp.y;
+    if (biV) w = pp.x * pp.y;
+
+    float dc = lD - lC;
+    float cb = lC - lB;
+    float lenX = max(abs(dc), abs(cb));
+    lenX = lenX > 1e-5f ? (1.0f / lenX) : 0.0f;
+    float dirX = lD - lB;
+    dir.x += dirX * w;
+    lenX = clamp(abs(dirX) * lenX, 0.0f, 1.0f);
+    lenX *= lenX;
+    len += lenX * w;
+
+    float ec = lE - lC;
+    float ca = lC - lA;
+    float lenY = max(abs(ec), abs(ca));
+    lenY = lenY > 1e-5f ? (1.0f / lenY) : 0.0f;
+    float dirY = lE - lA;
+    dir.y += dirY * w;
+    lenY = clamp(abs(dirY) * lenY, 0.0f, 1.0f);
+    lenY *= lenY;
+    len += lenY * w;
+}
+
+static inline void easu_tap(
+    thread float3& aC, thread float& aW,
+    float2 off, float2 dir, float2 len2, float lob, float clp, float3 c
+) {
+    float2 v;
+    v.x = (off.x * dir.x) + (off.y * dir.y);
+    v.y = (off.x * (-dir.y)) + (off.y * dir.x);
+    v *= len2;
+    float d2 = min(dot(v, v), clp);
+    float wB = (2.0f / 5.0f) * d2 - 1.0f;
+    float wA = lob * d2 - 1.0f;
+    wB *= wB;
+    wA *= wA;
+    wB = (25.0f / 16.0f) * wB - (25.0f / 16.0f - 1.0f);
+    float w = wB * wA;
+    aC += c * w;
+    aW += w;
+}
+
+fragment float4 main0(
+    FragmentIn in [[stage_in]],
+    constant HDParams& p [[buffer(0)]],
+    texture2d<float> u_texture [[texture(0)]],
+    sampler u_sampler [[sampler(0)]]
+) {
+    int2 ts = int2(int(u_texture.get_width()), int(u_texture.get_height()));
+    int2 maxp = ts - int2(1);
+    float2 fts = float2(ts);
+    float2 tc = in.uv * fts;
+    int2 nc = int2(floor(tc));
+
+    // Alpha overlay mode (3x HD voxel vehicles): alpha-safe RCAS + matching filmic clarity
+    if (p.tuning.w > 0.5f) {
+        float4 s = u_texture.sample(u_sampler, in.uv);
+        if (s.a < 0.02f) return float4(0.0f);
+        float4 c  = fetch(u_texture, nc, maxp);
+        float4 n  = fetch(u_texture, nc + int2( 0, -1), maxp);
+        float4 so = fetch(u_texture, nc + int2( 0,  1), maxp);
+        float4 w  = fetch(u_texture, nc + int2(-1,  0), maxp);
+        float4 e  = fetch(u_texture, nc + int2( 1,  0), maxp);
+        float3 col = s.rgb;
+        if (c.a > 0.5f && n.a > 0.5f && so.a > 0.5f && w.a > 0.5f && e.a > 0.5f) {
+            float3 mn = min(c.rgb, min(min(n.rgb, so.rgb), min(w.rgb, e.rgb)));
+            float3 mx = max(c.rgb, max(max(n.rgb, so.rgb), max(w.rgb, e.rgb)));
+            float3 amp = sqrt(clamp(min(mn, 1.0f - mx) / max(mx, float3(1e-4f)), 0.0f, 1.0f));
+            float peak = -1.0f / mix(8.5f, 5.0f, p.tuning.x * 0.65f);
+            float3 wt = amp * peak;
+            col = clamp((col + wt * (n.rgb + so.rgb + w.rgb + e.rgb)) / (1.0f + 4.0f * wt), mn, mx);
+        }
+        float cl = p.tuning.z;
+        if (cl > 0.01f) {
+            float y = luma(col);
+            float sc = y + (y * (1.0f - y) * (y - 0.48f)) * (0.22f * cl);
+            col *= clamp(sc / max(y, 1e-4f), 0.86f, 1.16f);
+            float mx_c = max(col.r, max(col.g, col.b));
+            float mn_c = min(col.r, min(col.g, col.b));
+            float vib = (0.14f * cl) * (1.0f - (mx_c - mn_c)) * smoothstep(0.03f, 0.25f, mx_c);
+            col = mix(float3(luma(col)), col, 1.0f + vib);
+        }
+        return float4(clamp(col, 0.0f, 1.0f), s.a) * in.color;
+    }
+
+    // 12-tap FSR1 EASU footprint
+    float2 pp = tc - 0.5f;
+    float2 fp = floor(pp);
+    pp -= fp;
+    int2 p0 = int2(fp);
+
+    float3 b = fetch(u_texture, p0 + int2( 0, -1), maxp).rgb;
+    float3 c = fetch(u_texture, p0 + int2( 1, -1), maxp).rgb;
+    float3 e = fetch(u_texture, p0 + int2(-1,  0), maxp).rgb;
+    float3 f = fetch(u_texture, p0 + int2( 0,  0), maxp).rgb;
+    float3 g = fetch(u_texture, p0 + int2( 1,  0), maxp).rgb;
+    float3 h = fetch(u_texture, p0 + int2( 2,  0), maxp).rgb;
+    float3 i = fetch(u_texture, p0 + int2(-1,  1), maxp).rgb;
+    float3 j = fetch(u_texture, p0 + int2( 0,  1), maxp).rgb;
+    float3 k = fetch(u_texture, p0 + int2( 1,  1), maxp).rgb;
+    float3 l = fetch(u_texture, p0 + int2( 2,  1), maxp).rgb;
+    float3 n = fetch(u_texture, p0 + int2( 0,  2), maxp).rgb;
+    float3 o = fetch(u_texture, p0 + int2( 1,  2), maxp).rgb;
+
+    float bL = luma(b), cL = luma(c);
+    float eL = luma(e), fL = luma(f), gL = luma(g), hL = luma(h);
+    float iL = luma(i), jL = luma(j), kL = luma(k), lL = luma(l);
+    float nL = luma(n), oL = luma(o);
+
+    float2 dir = float2(0.0f);
+    float len = 0.0f;
+    easu_dir(dir, len, pp, true,  false, false, false, bL, eL, fL, gL, jL);
+    easu_dir(dir, len, pp, false, true,  false, false, cL, fL, gL, hL, kL);
+    easu_dir(dir, len, pp, false, false, true,  false, fL, iL, jL, kL, nL);
+    easu_dir(dir, len, pp, false, false, false, true,  gL, jL, kL, lL, oL);
+
+    float dirR = dot(dir, dir);
+    bool zro = dirR < (1.0f / 32768.0f);
+    dirR = zro ? 1.0f : rsqrt(dirR);
+    dir = zro ? float2(1.0f, 0.0f) : (dir * dirR);
+
+    len = len * 0.5f;
+    len *= len;
+    float stretch = dot(dir, dir) / max(abs(dir.x), abs(dir.y));
+    float2 len2 = float2(1.0f + (stretch - 1.0f) * len, 1.0f - 0.5f * len);
+    float lob = 0.5f + ((1.0f / 4.0f - 0.04f) - 0.5f) * len;
+    float clp = 1.0f / lob;
+
+    float3 min4 = min(min(f, g), min(j, k));
+    float3 max4 = max(max(f, g), max(j, k));
+
+    float3 aC = float3(0.0f);
+    float aW = 0.0f;
+    easu_tap(aC, aW, float2( 0.0f, -1.0f) - pp, dir, len2, lob, clp, b);
+    easu_tap(aC, aW, float2( 1.0f, -1.0f) - pp, dir, len2, lob, clp, c);
+    easu_tap(aC, aW, float2(-1.0f,  0.0f) - pp, dir, len2, lob, clp, e);
+    easu_tap(aC, aW, float2( 0.0f,  0.0f) - pp, dir, len2, lob, clp, f);
+    easu_tap(aC, aW, float2( 1.0f,  0.0f) - pp, dir, len2, lob, clp, g);
+    easu_tap(aC, aW, float2( 2.0f,  0.0f) - pp, dir, len2, lob, clp, h);
+    easu_tap(aC, aW, float2(-1.0f,  1.0f) - pp, dir, len2, lob, clp, i);
+    easu_tap(aC, aW, float2( 0.0f,  1.0f) - pp, dir, len2, lob, clp, j);
+    easu_tap(aC, aW, float2( 1.0f,  1.0f) - pp, dir, len2, lob, clp, k);
+    easu_tap(aC, aW, float2( 2.0f,  1.0f) - pp, dir, len2, lob, clp, l);
+    easu_tap(aC, aW, float2( 0.0f,  2.0f) - pp, dir, len2, lob, clp, n);
+    easu_tap(aC, aW, float2( 1.0f,  2.0f) - pp, dir, len2, lob, clp, o);
+
+    float3 easu_col = clamp(aC / max(aW, 1e-5f), min4, max4);
+
+    // 1px stroke guard for crisp Chinese GAME.FNT text and thin UI borders
+    float2 fw = max(fwidth(tc), float2(0.05f));
+    float2 aa_f = clamp((pp - 0.5f) / fw + 0.5f, 0.0f, 1.0f);
+    float3 sharp_col = mix(mix(f, g, aa_f.x), mix(j, k, aa_f.x), aa_f.y);
+
+    float3 cc = fetch(u_texture, nc, maxp).rgb;
+    float3 cn = fetch(u_texture, nc + int2( 0, -1), maxp).rgb;
+    float3 cs = fetch(u_texture, nc + int2( 0,  1), maxp).rgb;
+    float3 cw = fetch(u_texture, nc + int2(-1,  0), maxp).rgb;
+    float3 ce = fetch(u_texture, nc + int2( 1,  0), maxp).rgb;
+    float lc = luma(cc), ln = luma(cn), ls = luma(cs), lw = luma(cw), le = luma(ce);
+    bool thin_stroke = (abs(lc - ln) > 0.28f && abs(lc - ls) > 0.28f && abs(ln - ls) < 0.16f)
+                    || (abs(lc - lw) > 0.28f && abs(lc - le) > 0.28f && abs(lw - le) < 0.16f);
+
+    float3 col = mix(sharp_col, easu_col, p.tuning.y * (thin_stroke ? 0.55f : 1.0f));
+
+    // RCAS contrast-adaptive sharpening (clamped strictly to local neighborhood -> zero ringing!)
+    float rcas = p.tuning.x;
+    if (rcas > 0.01f) {
+        float3 mn = min(cc, min(min(cn, cs), min(cw, ce)));
+        float3 mx = max(cc, max(max(cn, cs), max(cw, ce)));
+        float3 amp = sqrt(clamp(min(mn, 1.0f - mx) / max(mx, float3(1e-4f)), 0.0f, 1.0f));
+        float peak = -1.0f / mix(8.0f, 4.4f, rcas);
+        float3 wt = amp * peak * (thin_stroke ? 0.72f : 1.0f);
+        float3 rcas_c = (col + wt * (cn + cs + cw + ce)) / (1.0f + 4.0f * wt);
+        col = clamp(rcas_c, mn, mx);
+    }
+
+    // Tasteful CRT-inspired filmic micro-contrast & smart vibrance
+    float cl = p.tuning.z;
+    if (cl > 0.01f) {
+        float y = luma(col);
+        float sc = y + (y * (1.0f - y) * (y - 0.48f)) * (0.24f * cl);
+        col *= clamp(sc / max(y, 1e-4f), 0.86f, 1.18f);
+        float mx_c = max(col.r, max(col.g, col.b));
+        float mn_c = min(col.r, min(col.g, col.b));
+        float vib = (0.15f * cl) * (1.0f - (mx_c - mn_c)) * smoothstep(0.03f, 0.25f, mx_c);
+        col = mix(float3(luma(col)), col, 1.0f + vib);
+    }
+
+    return float4(clamp(col, 0.0f, 1.0f), 1.0f) * in.color;
+}
+)MSL";
+
+void destroy_metal_hd_shader()
+{
+    if (hd_render_state) {
+        SDL_DestroyGPURenderState(hd_render_state);
+        hd_render_state = nullptr;
+    }
+    if (hd_frag_shader && renderer) {
+        if (SDL_GPUDevice *dev = SDL_GetGPURendererDevice(renderer))
+            SDL_ReleaseGPUShader(dev, hd_frag_shader);
+        hd_frag_shader = nullptr;
+    }
+}
+
+void init_metal_hd_shader()
+{
+    destroy_metal_hd_shader();
+    if (!renderer) return;
+    SDL_GPUDevice *dev = SDL_GetGPURendererDevice(renderer);
+    if (!dev) return;
+    SDL_GPUShaderCreateInfo sci = {};
+    sci.code = (const Uint8 *)kMetalSuperHD_MSL;
+    sci.code_size = strlen(kMetalSuperHD_MSL);
+    sci.entrypoint = "main0";
+    sci.format = SDL_GPU_SHADERFORMAT_MSL;
+    sci.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+    sci.num_samplers = 1;
+    sci.num_uniform_buffers = 1;
+    hd_frag_shader = SDL_CreateGPUShader(dev, &sci);
+    if (!hd_frag_shader) {
+        fprintf(stderr, "host: Metal SuperHD shader compile failed: %s\n", SDL_GetError());
+        return;
+    }
+    SDL_GPURenderStateCreateInfo rsci = {};
+    rsci.fragment_shader = hd_frag_shader;
+    hd_render_state = SDL_CreateGPURenderState(renderer, &rsci);
+    if (!hd_render_state) {
+        fprintf(stderr, "host: Metal SuperHD render state failed: %s\n", SDL_GetError());
+        destroy_metal_hd_shader();
+        return;
+    }
+    fprintf(stderr, "host: Metal FSR1 EASU+RCAS SuperHD GPU shader ready\n");
+}
+#endif
+
+void render_texture_hd(SDL_Texture *tex, const SDL_FRect *src, const SDL_FRect *dst, bool is_overlay)
+{
+    if (!tex || !renderer) return;
+#if defined(__APPLE__) && !TARGET_OS_IPHONE
+    if (picture_hd_mode > 0 && hd_render_state) {
+        float tw = 0, th = 0;
+        SDL_GetTextureSize(tex, &tw, &th);
+        if (tw > 0 && th > 0) {
+            bool ultra = (picture_hd_mode >= 2);
+            float uniforms[8] = {
+                tw, th, 1.0f / tw, 1.0f / th,
+                ultra ? 0.96f : 0.78f,          // RCAS sharpness
+                1.0f,                            // EASU edge-directed upscaling
+                ultra ? 1.00f : 0.82f,          // filmic clarity & smart vibrance
+                is_overlay ? 1.0f : 0.0f
+            };
+            SDL_SetGPURenderStateFragmentUniforms(hd_render_state, 0, uniforms, sizeof(uniforms));
+            SDL_SetGPURenderState(renderer, hd_render_state);
+            SDL_RenderTexture(renderer, tex, src, dst);
+            SDL_SetGPURenderState(renderer, nullptr);
+            return;
+        }
+    }
+#endif
+    (void)is_overlay;
+    SDL_RenderTexture(renderer, tex, src, dst);
+}
 
 // Mac app options (main.cpp, ra2_sdl_host_options): start in fullscreen; ask
 // before quitting a game; what to save before a quit ends the process.
@@ -331,6 +640,11 @@ void fit_window(int width, int height)
     if (!window || is_fullscreen()) return;
     if (widescreen_on() && window_sized) return;     // the window is the player's: the mode follows it
     window_sized = true;
+    if (widescreen_on() && !getenv("RA2_NATIVE_WINDOW_SIZE") && !getenv("RA2_NATIVE_WINDOW_ZOOM")) {
+        int cw = 0, ch = 0;
+        if (SDL_GetWindowSize(window, &cw, &ch) && cw >= 1000 && ch >= 640 && width <= cw && height <= ch)
+            return;   // keep the large Retina window handed over from the launcher (never shrink to 800x600)
+    }
     int w = width, h = height;
     // The split layout's window: the map at one point per pixel, the sidebar column larger.
     if (split_fitted) w = (int)(width - kSidebarWidth + kSidebarWidth * ratio + 0.5);
@@ -825,7 +1139,24 @@ void *create_window(const char *title, int width, int height)
         // A window the app made already (iOS: the import's; ra2_sdl_host_use_window) is the game's.
         if (window) SDL_SetWindowTitle(window, title);
         else window = SDL_CreateWindow(title, width, height, SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE);
+#if defined(__APPLE__) && !TARGET_OS_IPHONE
+        if (window) {
+            SDL_PropertiesID rprops = SDL_CreateProperties();
+            SDL_SetStringProperty(rprops, SDL_PROP_RENDERER_CREATE_NAME_STRING, "gpu");
+            SDL_SetPointerProperty(rprops, SDL_PROP_RENDERER_CREATE_WINDOW_POINTER, window);
+            SDL_SetBooleanProperty(rprops, SDL_PROP_RENDERER_CREATE_GPU_SHADERS_MSL_BOOLEAN, true);
+            renderer = SDL_CreateRendererWithProperties(rprops);
+            SDL_DestroyProperties(rprops);
+            if (!renderer) {
+                fprintf(stderr, "host: gpu renderer unavailable (%s), falling back to default\n", SDL_GetError());
+                renderer = SDL_CreateRenderer(window, nullptr);
+            } else {
+                init_metal_hd_shader();
+            }
+        }
+#else
         renderer = window ? SDL_CreateRenderer(window, nullptr) : nullptr;
+#endif
         if (renderer) ra2_enhancements_start();     // the saved enhancement settings (off by default)
         if (window) {
             SDL_SetWindowMinimumSize(window, 320, 240);
@@ -2132,7 +2463,7 @@ bool fill_menu_bands(float density)
         SDL_RenderFillRect(renderer, &er);
     }
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
-    SDL_RenderTexture(renderer, texture, &src, &panel);
+    render_texture_hd(texture, &src, &panel, false);
     return true;
 }
 
@@ -2283,16 +2614,16 @@ void present_now(const void *pixels, int width, int height, int pitch)
             for (const Region &r : regions) {
                 SDL_FRect src = {(float)r.sx, (float)r.sy, (float)r.sw, (float)r.sh};
                 SDL_FRect to = {(float)(r.dx * density), (float)(r.dy * density), (float)(r.dw * density), (float)(r.dh * density)};
-                SDL_RenderTexture(renderer, texture, &src, &to);
+                render_texture_hd(texture, &src, &to, false);
                 if (hd_shown && hd_texture) {
                     float N = (float)hd_scale;
                     SDL_FRect src2 = {src.x * N, src.y * N, src.w * N, src.h * N};
-                    SDL_RenderTexture(renderer, hd_texture, &src2, &to);
+                    render_texture_hd(hd_texture, &src2, &to, true);
                 }
             }
         } else if (texture && !fill_menu_bands(density)) {
-            SDL_RenderTexture(renderer, texture, nullptr, &dst);
-            if (hd_shown && hd_texture) SDL_RenderTexture(renderer, hd_texture, nullptr, &dst);
+            render_texture_hd(texture, nullptr, &dst, false);
+            if (hd_shown && hd_texture) render_texture_hd(hd_texture, nullptr, &dst, true);
         }
         draw_overlay(density);
         hd_shown = hd_was;
@@ -3137,11 +3468,16 @@ void audio_interruption(bool on)
 }  // namespace
 
 // The enhancements' display settings (platform/sdl/enhancements.cpp applies them).
-// Picture scaling: 0 sharp (SDL_SCALEMODE_PIXELART, the original look), 1 nearest, 2 smooth.
+// Picture scaling: 0 sharp (SDL_SCALEMODE_PIXELART, the original look), 1 nearest, 2 smooth,
+// 3 Metal FSR1 SuperHD, 4 Metal FSR1 UltraHD.
 void ra2_host_set_picture_scaling(int mode)
 {
-    picture_scale_mode = mode == 1 ? SDL_SCALEMODE_NEAREST : mode == 2 ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART;
+    picture_hd_mode = (mode == 3) ? 1 : (mode == 4) ? 2 : 0;
+    picture_scale_mode = mode == 1 ? SDL_SCALEMODE_NEAREST
+                       : (mode == 2 || picture_hd_mode > 0) ? SDL_SCALEMODE_LINEAR
+                       : SDL_SCALEMODE_PIXELART;
     if (texture) SDL_SetTextureScaleMode(texture, picture_scale_mode);
+    if (hd_texture) SDL_SetTextureScaleMode(hd_texture, picture_scale_mode);
     redraw();
 }
 void ra2_host_set_vsync(bool on)
@@ -3232,6 +3568,9 @@ void ra2_sdl_host_release()
     // The touches' own gestures (ra2_install_sdl_host) were this game's: SDL's mouse from touches is
     // back on for whatever the window shows next (the launcher takes fingers itself either way).
     SDL_ResetHint(SDL_HINT_TOUCH_MOUSE_EVENTS);
+#if defined(__APPLE__) && !TARGET_OS_IPHONE
+    destroy_metal_hd_shader();
+#endif
     if (renderer) SDL_DestroyRenderer(renderer);   // its textures with it
     renderer = nullptr;
     texture = nullptr;
