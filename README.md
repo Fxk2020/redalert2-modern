@@ -15,7 +15,35 @@
    ```sh
    xattr -cr "/Applications/红色警戒2 尤里的复仇.app"
    ```
-3. 打开应用，选择你电脑里的红警 2 / 尤里的复仇游戏目录即可开玩。
+3. 打开应用，**直接把你的 Windows 红警 2 / 尤里的复仇文件夹（或 `.zip` 压缩包）拖进启动器窗口**即可自动导入开玩！
+
+## 如何将 Windows 本地红警 2 文件导入 macOS 直接使用
+
+无需在 Mac 上装虚拟机或 Wine，只要把 Windows 上的原版游戏目录带到 Mac 即可，全程 **3 步完成**：
+
+### 第 1 步：在 Windows 上找到游戏文件夹
+- **Steam 正版（《Command & Conquer: The Ultimate Collection》）**：
+  - 在 Steam 库中右键游戏 → **管理 → 浏览本地文件**，默认路径类似：
+    `C:\Program Files (x86)\Steam\steamapps\common\Command & Conquer Red Alert II`
+- **EA App / 光盘 / 本地硬盘版**：
+  - 找到直接包含以下核心文件的文件夹即可（**不需要**带任何 Windows 修改器或私人目录）：
+    - 《红色警戒 2（1.006）》必备：`game.exe`、`ra2.mix`、`language.mix`、`multi.mix`、`theme.mix`、`BINKW32.DLL`
+    - 《尤里的复仇（1.001）》额外需要：`gamemd.exe`、`ra2md.mix`、`langmd.mix`、`multimd.mix`、`thememd.mix`
+    - 如目录里有原版汉化文件（`.csf`、`GAME.FNT`）、自定义地图（`.yrm` / `.mpr`）和 Windows 存档（`SAVE*.SAV`），一并保留即可自动兼容。
+
+### 第 2 步：把文件夹传到 Mac（任选一种）
+- **U 盘 / 移动硬盘（最省事）**：直接把整个文件夹拷进 U 盘或移动硬盘，插到 Mac 上。
+- **压缩为 `.zip` 传输**：在 Windows 上右键游戏文件夹 → **压缩为 ZIP 文件**，通过网盘 / 局域网 / 微信 / AirDrop 传到 Mac，**到 Mac 后不用手动解压**。
+
+### 第 3 步：在 Mac 启动器一键导入（3 种方式任选）
+打开「红色警戒2 尤里的复仇.app」后，支持以下任意一种方式导入：
+1. **直接拖拽（最快）**：把文件夹、文件夹内的 `game.exe` / `ra2.mix`，或者整包 **`.zip` 压缩包** 直接拖进启动器窗口松手即可。
+   - 即使文件夹多套了一两层子目录（例如 `红警2合集/RA2YR/`），启动器也会自动向内探测定位，不会报错。
+   - 拖入 `.zip` 时会在后台自动解压并导入到本机应用目录，完成后原压缩包可直接删除。
+2. **插着 U 盘 / 移动硬盘点「自动扫描」**：启动器会自动扫描下载、桌面、文稿及外接磁盘，识别后点击 **「复制到本机」** 即可将必备资源永久复制到 `~/Library/Application Support/RA2Native/GameData`——**之后拔掉 U 盘/移动硬盘也能一直玩，且原盘文件全程只读绝不被修改**。
+3. **手动选择**：点击 **「选择目录…」** 或 **「导入 ZIP…」** 选取本地路径。
+
+> **关于 Windows 旧存档**：使用「导入 ZIP…」或「复制到本机」时，启动器会自动将目录里的 `SAVE*.SAV` 同步迁移到 `~/Library/Application Support/RA2Native/Game/YR/`（或 `Game/`），进游戏即可直接读档。
 
 ## 在 Mac 上自行编译
 

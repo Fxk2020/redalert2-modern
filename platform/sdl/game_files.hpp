@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Modified for the macOS Chinese fork by Fxk2020, 2026-12-19. See THIRD_PARTY.md.
 // The player's game files (lane P106): the checks the app's first-run setup makes on a game folder
 // (its MIX files, a supported game.exe or gamemd.exe) and the iOS one-time import, shared by the
 // engines' app mode (app_mode.hpp) and the combined app's launcher (launcher.cpp, in the thin host,
@@ -20,6 +21,14 @@
 #include <map>
 #include <string>
 #include <vector>
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#if !TARGET_OS_IPHONE
+#include <crt_externs.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#endif
+#endif
 
 #include "ra2port/game_builds.hpp"
 
@@ -153,7 +162,7 @@ inline bool import_wanted(std::string const &lower, ra2build::Game game, bool bo
         for (const char *name : {"ra2md.mix", "langmd.mix", "multimd.mix", "thememd.mix"}) if (lower == name) return true;
         for (const char *stem : {"expandmd", "mapsmd", "movmd", "ecachemd", "elocalmd"}) if (numbered(stem, ".mix")) return true;
     }
-    for (const char *ext : {".mmx", ".map", ".mpr", ".ini", ".csf", ".pkt"}) if (ends(ext)) return true;
+    for (const char *ext : {".mmx", ".map", ".mpr", ".yrm", ".yro", ".fnt", ".ini", ".csf", ".pkt"}) if (ends(ext)) return true;
     return false;
 }
 
@@ -317,6 +326,181 @@ inline std::string import_game_files(std::string source, std::string const &supp
     fprintf(stderr, "app: imported %d files (%lld bytes) from %s into %s\n", files, bytes, source.c_str(), dir.c_str());
     return "";
 }
+
+// Smart folder resolver: accepts a folder, a file inside a game folder (e.g. game.exe or ra2.mix),
+// or a parent wrapper folder (up to max_depth subdirectories deep). Prefers a folder containing both
+// Red Alert 2 and Yuri's Revenge over Red Alert 2 alone.
+inline std::string find_game_dir(std::string const &input, int max_depth = 2)
+{
+    if (input.empty()) return "";
+    std::string root = input;
+    while (root.size() > 1 && (root.back() == '/' || root.back() == '\\')) root.pop_back();
+    if (is_file(root)) {
+        size_t slash = root.find_last_of("/\\");
+        if (slash == std::string::npos) return "";
+        root = slash == 0 ? "/" : root.substr(0, slash);
+    }
+    if (!is_dir(root)) return "";
+    if (missing_mix(root, ra2build::Game::yr).empty()) return root;
+    std::string ra2_only = missing_mix(root, ra2build::Game::ra2).empty() ? root : "";
+
+    std::vector<std::pair<std::string, int>> queue = {{root, 0}};
+    for (size_t qi = 0; qi < queue.size(); ++qi) {
+        std::string cur = queue[qi].first;
+        int depth = queue[qi].second;
+        if (depth >= max_depth) continue;
+        DIR *d = opendir(cur.c_str());
+        if (!d) continue;
+        std::vector<std::string> subs;
+        while (struct dirent *e = readdir(d)) {
+            if (e->d_name[0] == '.') continue;
+            if (!strcmp(e->d_name, "__MACOSX") || !strcmp(e->d_name, "node_modules")) continue;
+            std::string name = e->d_name;
+            if (name.size() > 4 && !strcasecmp(name.c_str() + name.size() - 4, ".app")) continue;
+            std::string child = (cur == "/" ? "" : cur) + "/" + name;
+            struct stat st;
+            if (lstat(child.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+            subs.push_back(child);
+        }
+        closedir(d);
+        for (std::string const &sub : subs) {
+            if (missing_mix(sub, ra2build::Game::yr).empty()) return sub;
+            if (ra2_only.empty() && missing_mix(sub, ra2build::Game::ra2).empty()) ra2_only = sub;
+            if (depth + 1 < max_depth) queue.push_back({sub, depth + 1});
+        }
+    }
+    return ra2_only;
+}
+
+inline bool ends_with_ci(std::string const &s, const char *suffix)
+{
+    size_t n = strlen(suffix);
+    return s.size() >= n && !strcasecmp(s.c_str() + s.size() - n, suffix);
+}
+
+// Copy any Windows SAVE*.SAV files from source_dir into support/Game/YR (if YR present) or support/Game
+// without overwriting existing macOS saves. Returns count of newly copied save files.
+inline int copy_windows_saves(std::string const &source_dir, std::string const &support_dir)
+{
+    if (!is_dir(source_dir) || support_dir.empty()) return 0;
+    bool has_yr = missing_mix(source_dir, ra2build::Game::yr).empty();
+    std::string dst_dir = support_dir + (has_yr ? "/Game/YR" : "/Game");
+    DIR *d = opendir(source_dir.c_str());
+    if (!d) return 0;
+    int copied = 0;
+    while (struct dirent *e = readdir(d)) {
+        if (e->d_name[0] == '.') continue;
+        std::string name = e->d_name;
+        if (!ends_with_ci(name, ".sav")) continue;
+        std::string from = source_dir + "/" + name;
+        struct stat st;
+        if (lstat(from.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        make_dirs(dst_dir);
+        std::string to = dst_dir + "/" + name;
+        if (is_file(to)) continue;
+        if (copy_file(from, to)) ++copied;
+    }
+    closedir(d);
+    if (copied > 0) fprintf(stderr, "app: migrated %d Windows save(s) into %s\n", copied, dst_dir.c_str());
+    return copied;
+}
+
+#if defined(__APPLE__) && !TARGET_OS_IPHONE
+inline bool is_external_volume(std::string const &path)
+{
+    static const char *kVol = "/Volumes/";
+    if (path.compare(0, 9, kVol) != 0) return false;
+    size_t next = path.find('/', 9);
+    std::string mount = next == std::string::npos ? path : path.substr(0, next);
+    struct stat st_root, st_mnt;
+    if (stat("/", &st_root) == 0 && stat(mount.c_str(), &st_mnt) == 0 && st_root.st_dev == st_mnt.st_dev)
+        return false;
+    return true;
+}
+
+inline std::string auto_scan_mac_game_dirs(std::string const &support_dir)
+{
+    std::vector<std::string> roots;
+    if (!support_dir.empty()) roots.push_back(support_dir + "/GameData");
+    if (const char *home = getenv("HOME")) {
+        std::string h(home);
+        roots.push_back(h + "/Downloads");
+        roots.push_back(h + "/Desktop");
+        roots.push_back(h + "/Documents");
+        roots.push_back(h + "/Games");
+    }
+    roots.push_back("/Applications");
+
+    // Also scan mounted USB drives / external SSDs under /Volumes/
+    if (DIR *vd = opendir("/Volumes")) {
+        struct stat st_root;
+        bool have_root = (stat("/", &st_root) == 0);
+        while (struct dirent *e = readdir(vd)) {
+            if (e->d_name[0] == '.') continue;
+            std::string mnt = std::string("/Volumes/") + e->d_name;
+            struct stat st;
+            if (stat(mnt.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+            if (have_root && st.st_dev == st_root.st_dev) continue;
+            roots.push_back(mnt);
+        }
+        closedir(vd);
+    }
+
+    std::string ra2_fallback;
+    for (std::string const &r : roots) {
+        std::string found = find_game_dir(r, 2);
+        if (found.empty()) continue;
+        if (missing_mix(found, ra2build::Game::yr).empty()) return found;
+        if (ra2_fallback.empty()) ra2_fallback = found;
+    }
+    return ra2_fallback;
+}
+
+inline std::string extract_zip_and_import_mac(std::string const &zip_path, std::string const &support_dir,
+                                              std::string const &dest_dir, int *saves_copied = nullptr)
+{
+    if (saves_copied) *saves_copied = 0;
+    if (!is_file(zip_path)) return "未找到指定的压缩包文件";
+    make_dirs(support_dir);
+    const char *td = getenv("TMPDIR");
+    std::string tmpl = (td && *td ? std::string(td) : std::string("/tmp"));
+    while (tmpl.size() > 1 && tmpl.back() == '/') tmpl.pop_back();
+    tmpl += "/ra2-zip-XXXXXX";
+    std::vector<char> buf(tmpl.begin(), tmpl.end());
+    buf.push_back('\0');
+    if (!mkdtemp(buf.data())) return "创建临时解压目录失败";
+    std::string tmp(buf.data());
+
+    // Unpack with macOS built-in /usr/bin/ditto -x -k (no shell, preserves UTF-8 & Windows zips cleanly).
+    char *argv[] = {(char *)"/usr/bin/ditto", (char *)"-x", (char *)"-k",
+                    (char *)zip_path.c_str(), (char *)tmp.c_str(), nullptr};
+    pid_t pid = 0;
+    int sp = posix_spawn(&pid, "/usr/bin/ditto", nullptr, nullptr, argv, *_NSGetEnviron());
+    if (sp != 0) {
+        remove_tree(tmp);
+        return "启动系统解压工具失败";
+    }
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        remove_tree(tmp);
+        return "解压 ZIP 失败，请确认压缩包完整未损坏";
+    }
+
+    std::string found = find_game_dir(tmp, 3);
+    if (found.empty()) {
+        remove_tree(tmp);
+        return "压缩包内未找到有效的红警 2 目录（缺少 ra2.mix）";
+    }
+    std::string err = import_game_files(found, support_dir, dest_dir, ra2build::Game::ra2, true, nullptr);
+    if (err.empty()) {
+        int n = copy_windows_saves(found, support_dir);
+        if (saves_copied) *saves_copied = n;
+    }
+    remove_tree(tmp);
+    return err;
+}
+#endif
 #endif
 
 }  // namespace gamefiles

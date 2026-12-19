@@ -27,6 +27,7 @@
 #include <string.h>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "engine_api.h"
@@ -343,6 +344,10 @@ public:
                 while (SDL_PollEvent(&e)) handle(e);
             }
             if (picking_ && SDL_GetAtomicInt(&pick_.done)) finish_pick();
+#if defined(__APPLE__) && !LAUNCHER_IMPORTS
+            if (picking_zip_ && SDL_GetAtomicInt(&zip_pick_.done)) finish_zip_pick();
+            if (importing_ && SDL_GetAtomicInt(&import_done_)) finish_bg_import();
+#endif
             draw();
             ++frame;
             if (!script_.empty() && !picking_ && frame % 6 == 0) {
@@ -356,6 +361,9 @@ public:
         draw();
         dump();
         SDL_RenderPresent(renderer_);
+#if defined(__APPLE__) && !LAUNCHER_IMPORTS
+        if (import_thread_.joinable()) import_thread_.join();
+#endif
         text_.reset();
         if (backdrop_) SDL_DestroyTexture(backdrop_);
         backdrop_ = nullptr;
@@ -380,6 +388,8 @@ private:
     Tone folder_tone_ = dim;
     bool always_ = false;
     bool enh_open_ = false;
+    bool guide_open_ = false;
+    bool dragging_file_ = false;
     bool folder_changed_ = false;
     std::string focus_, hover_, pressed_;
     std::vector<Button> buttons_;
@@ -390,6 +400,17 @@ private:
     static int dumps_;
     bool picking_ = false;
     Pick pick_;
+#if defined(__APPLE__) && !LAUNCHER_IMPORTS
+    bool picking_zip_ = false;
+    Pick zip_pick_;
+    bool importing_ = false;
+    SDL_AtomicInt import_done_ = {0};
+    std::thread import_thread_;
+    std::string import_result_dir_;
+    std::string import_result_err_;
+    int import_saves_ = 0;
+    bool import_was_zip_ = false;
+#endif
     int result_ = -2;       // -2 running, -1 quit, else the game
     std::unique_ptr<launcher_text::Renderer> text_;
     SDL_Texture *backdrop_ = nullptr;
@@ -560,6 +581,189 @@ private:
     }
 
     // ---- the folder ---------------------------------------------------------------
+    std::string support_dir() const
+    {
+        std::string dir = settings_path_;
+        size_t slash = dir.find_last_of("/\\");
+        if (slash != std::string::npos) dir.resize(slash);
+        return dir;
+    }
+
+    std::string local_game_data_dir() const
+    {
+        std::string base = support_dir();
+        return base.empty() ? "" : base + "/GameData";
+    }
+
+    bool busy_importing() const
+    {
+#if defined(__APPLE__) && !LAUNCHER_IMPORTS
+        return picking_ || picking_zip_ || importing_;
+#else
+        return picking_;
+#endif
+    }
+
+    void apply_chosen_path(std::string chosen, char const *success_msg = nullptr)
+    {
+        // A trailing separator goes (Windows: either kind, not a drive's root "D:\"), as in the setup.
+        while (chosen.size() > 1 && (chosen.back() == '/' || chosen.back() == '\\') && chosen[chosen.size() - 2] != ':')
+            chosen.pop_back();
+        std::string resolved = chosen;
+        std::string missing = gamefiles::missing_mix(resolved, ra2build::Game::ra2);
+        if (!missing.empty()) {
+            std::string nested = gamefiles::find_game_dir(chosen, 2);
+            if (!nested.empty()) {
+                resolved = nested;
+                missing.clear();
+            }
+        }
+        if (!missing.empty()) {
+            folder_note_ = "未找到有效的红警 2 目录（缺少 " + missing + "）。请拖入或选择含 ra2.mix 与 game.exe 的文件夹，或导入 .zip 压缩包。";
+            folder_tone_ = bad;
+            fprintf(stderr, "launcher: folder refused: missing %s\n", missing.c_str());
+            return;
+        }
+        data_dir_ = resolved;
+        folder_changed_ = true;
+        guide_open_ = false;
+        enh_open_ = false;
+        settings_.set("data_dir", resolved.c_str());
+        folder_note_.clear();
+#if defined(__APPLE__) && !LAUNCHER_IMPORTS
+        if (gamefiles::is_external_volume(resolved)) {
+            folder_note_ = "已识别外接磁盘中的游戏目录！拔盘后将无法读取，建议点击「复制到本机」永久导入。";
+            folder_tone_ = warn;
+        } else if (success_msg && *success_msg) {
+            folder_note_ = success_msg;
+            folder_tone_ = good;
+        }
+#else
+        if (success_msg && *success_msg) {
+            folder_note_ = success_msg;
+            folder_tone_ = good;
+        }
+#endif
+        check();
+        int g = status_[preferred_].available ? preferred_ : 1 - preferred_;
+        if (status_[g].available) focus_ = g == RA2_ENGINE_YR ? "yr" : "ra2";
+    }
+
+#if defined(__APPLE__) && !LAUNCHER_IMPORTS
+    void pick_zip()
+    {
+        if (busy_importing()) return;
+        SDL_SetAtomicInt(&zip_pick_.done, 0);
+        zip_pick_.path.clear();
+        zip_pick_.error.clear();
+        picking_zip_ = true;
+        static const SDL_DialogFileFilter filters[] = {{"ZIP 压缩包", "zip"}};
+        SDL_ShowOpenFileDialog(folder_picked, &zip_pick_, window_, filters, 1, nullptr, false);
+    }
+
+    void finish_zip_pick()
+    {
+        picking_zip_ = false;
+        std::string chosen = zip_pick_.path;
+        if (chosen.empty()) return;
+        start_zip_import(chosen);
+    }
+
+    void start_zip_import(std::string const &zip_path)
+    {
+        if (busy_importing()) return;
+        std::string sup = support_dir();
+        std::string dst = local_game_data_dir();
+        if (sup.empty() || dst.empty()) {
+            folder_note_ = "无法确定应用数据目录，请手动解压后选择文件夹。";
+            folder_tone_ = bad;
+            return;
+        }
+        if (import_thread_.joinable()) import_thread_.join();
+        importing_ = true;
+        import_was_zip_ = true;
+        import_saves_ = 0;
+        import_result_dir_ = dst;
+        import_result_err_.clear();
+        SDL_SetAtomicInt(&import_done_, 0);
+        guide_open_ = false;
+        enh_open_ = false;
+        folder_note_ = "正在后台解压并导入 ZIP 游戏包到本机（约需 10–30 秒），请稍候…";
+        folder_tone_ = warn;
+        fprintf(stderr, "launcher: importing zip %s -> %s\n", zip_path.c_str(), dst.c_str());
+        import_thread_ = std::thread([this, zip_path, sup, dst]() {
+            int saves = 0;
+            import_result_err_ = gamefiles::extract_zip_and_import_mac(zip_path, sup, dst, &saves);
+            import_saves_ = saves;
+            SDL_SetAtomicInt(&import_done_, 1);
+        });
+    }
+
+    void start_copy_to_local()
+    {
+        if (busy_importing() || data_dir_.empty()) return;
+        std::string sup = support_dir();
+        std::string dst = local_game_data_dir();
+        if (sup.empty() || dst.empty() || data_dir_ == dst) return;
+        if (import_thread_.joinable()) import_thread_.join();
+        importing_ = true;
+        import_was_zip_ = false;
+        import_saves_ = 0;
+        import_result_dir_ = dst;
+        import_result_err_.clear();
+        SDL_SetAtomicInt(&import_done_, 0);
+        guide_open_ = false;
+        enh_open_ = false;
+        folder_note_ = "正在将游戏文件复制到本机应用目录（不改动原目录），请稍候…";
+        folder_tone_ = warn;
+        std::string src = data_dir_;
+        fprintf(stderr, "launcher: copying folder %s -> %s\n", src.c_str(), dst.c_str());
+        import_thread_ = std::thread([this, src, sup, dst]() {
+            import_result_err_ = gamefiles::import_game_files(src, sup, dst, ra2build::Game::ra2, true, nullptr);
+            int saves = 0;
+            if (import_result_err_.empty()) saves = gamefiles::copy_windows_saves(src, sup);
+            import_saves_ = saves;
+            SDL_SetAtomicInt(&import_done_, 1);
+        });
+    }
+
+    void finish_bg_import()
+    {
+        if (import_thread_.joinable()) import_thread_.join();
+        importing_ = false;
+        if (!import_result_err_.empty()) {
+            folder_note_ = "导入失败：" + import_result_err_;
+            folder_tone_ = bad;
+            fprintf(stderr, "launcher: bg import failed: %s\n", import_result_err_.c_str());
+            return;
+        }
+        data_dir_ = import_result_dir_;
+        folder_changed_ = true;
+        settings_.set("data_dir", data_dir_.c_str());
+        std::string msg = import_was_zip_
+            ? "ZIP 游戏包导入成功！已保存到本机目录，原压缩包现在可以安全删除。"
+            : "已复制到本机应用目录！原外接硬盘/源目录现在可以安全拔出或移除。";
+        if (import_saves_ > 0) msg += "（已同步迁移 " + std::to_string(import_saves_) + " 个 Windows 存档）";
+        folder_note_ = msg;
+        folder_tone_ = good;
+        check();
+        int g = status_[preferred_].available ? preferred_ : 1 - preferred_;
+        if (status_[g].available) focus_ = g == RA2_ENGINE_YR ? "yr" : "ra2";
+    }
+
+    void auto_scan()
+    {
+        if (busy_importing()) return;
+        std::string found = gamefiles::auto_scan_mac_game_dirs(support_dir());
+        if (found.empty()) {
+            folder_note_ = "未在下载/桌面/文稿/外接硬盘找到红警 2 目录。请把 Windows 文件夹或 .zip 直接拖入窗口，或点「导入教程」。";
+            folder_tone_ = warn;
+            return;
+        }
+        apply_chosen_path(found, "已自动扫描并加载本机游戏目录！");
+    }
+#endif
+
     void change_folder()
     {
         SDL_SetAtomicInt(&pick_.done, 0);
@@ -600,20 +804,8 @@ private:
         folder_tone_ = pick_.error.empty() ? good : bad;
         if (!pick_.error.empty()) fprintf(stderr, "launcher: import failed: %s\n", pick_.error.c_str());
 #else
-        // A trailing separator goes (Windows: either kind, not a drive's root "D:\"), as in the setup.
-        while (chosen.size() > 1 && (chosen.back() == '/' || chosen.back() == '\\') && chosen[chosen.size() - 2] != ':')
-            chosen.pop_back();
-        std::string missing = gamefiles::missing_mix(chosen, ra2build::Game::ra2);
-        if (!missing.empty()) {
-            folder_note_ = "所选目录不是有效的红警 2 目录（缺少 " + missing + "）。请选择包含 ra2.mix 与 game.exe 的文件夹。";
-            folder_tone_ = bad;
-            fprintf(stderr, "launcher: folder refused: missing %s\n", missing.c_str());
-            return;
-        }
-        data_dir_ = chosen;
-        folder_changed_ = true;
-        settings_.set("data_dir", chosen.c_str());
-        folder_note_.clear();
+        apply_chosen_path(chosen);
+        return;
 #endif
         check();
         int g = status_[preferred_].available ? preferred_ : 1 - preferred_;
@@ -664,7 +856,19 @@ private:
         } else if (id == "always") {
             always_ = !always_;
         } else if (id == "mac_enh") {
+            guide_open_ = false;
             enh_open_ = !enh_open_;
+        } else if (id == "import_guide") {
+            enh_open_ = false;
+            guide_open_ = !guide_open_;
+#if defined(__APPLE__) && !LAUNCHER_IMPORTS
+        } else if (id == "import_zip") {
+            pick_zip();
+        } else if (id == "auto_scan") {
+            auto_scan();
+        } else if (id == "copy_local") {
+            start_copy_to_local();
+#endif
         } else if (id == "enh_preset_mac") {
             apply_mac_preset(true);
         } else if (id == "enh_preset_orig") {
@@ -699,7 +903,7 @@ private:
 
     void handle(SDL_Event &e)
     {
-        if (picking_) {
+        if (busy_importing()) {
             if (e.type == SDL_EVENT_QUIT) result_ = -1;
             return;
         }
@@ -707,6 +911,29 @@ private:
         case SDL_EVENT_QUIT:
             result_ = -1;
             break;
+#if !LAUNCHER_IMPORTS
+        case SDL_EVENT_DROP_BEGIN:
+            dragging_file_ = true;
+            break;
+        case SDL_EVENT_DROP_COMPLETE:
+            dragging_file_ = false;
+            break;
+        case SDL_EVENT_DROP_FILE: {
+            dragging_file_ = false;
+            if (e.drop.data && *e.drop.data) {
+                std::string dropped = e.drop.data;
+                fprintf(stderr, "launcher: dropped %s\n", dropped.c_str());
+#if defined(__APPLE__)
+                if (gamefiles::is_file(dropped) && gamefiles::ends_with_ci(dropped, ".zip")) {
+                    start_zip_import(dropped);
+                    break;
+                }
+#endif
+                apply_chosen_path(dropped, "已通过拖拽加载游戏目录！");
+            }
+            break;
+        }
+#endif
         // Touches are taken as fingers (lane P106 round 3): after a game has run, SDL makes no mouse
         // events from touches (the game's host turns them off for its own gestures), so the mouse events
         // SDL does make from touches are left alone and every touch screen tap comes here, once.
@@ -782,6 +1009,7 @@ private:
 #if !LAUNCHER_IMPORTS
             case SDLK_ESCAPE:
                 if (enh_open_) enh_open_ = false;
+                else if (guide_open_) guide_open_ = false;
                 else press("quit");
                 break;
 #endif
@@ -1268,6 +1496,48 @@ private:
                 if (keyboard_ && focus_ == rid) focus_ring(rr);
                 y += row_h + 0.2f * em;
             }
+        } else if (guide_open_) {
+            // Embedded Chinese Windows-to-Mac Game Files Import Guide
+            text(Font::display_bold, 0.98f * em, x, y, "Windows 游戏文件导入指南", kFg, 0.03f);
+            float bw = small_button("import_guide", 0, 0, "返回主面板", true, false, true);
+            small_button("import_guide", x + cw - bw, y - 0.15f * em, "返回主面板", true);
+            y += sbh + 0.55f * em;
+
+            struct GuideStep { const char *badge; const char *title; const char *body; };
+            static const GuideStep steps[] = {
+                {"01", "找到 Windows 原版游戏目录",
+                 "Steam 正版合集位于 steamapps\\common\\Command & Conquer Red Alert II；硬盘版请找直接包含 ra2.mix 和 game.exe 的文件夹（尤里复仇另需 ra2md.mix、gamemd.exe）。"},
+                {"02", "拷到 Mac（任选一种方式）",
+                 "用 U 盘 / 移动硬盘整目录拷到 Mac，或直接在 Windows 压缩成 .zip 通过微信 / 网盘 / AirDrop 传到 Mac（无需手动解压）。"},
+                {"03", "一键导入直接开玩",
+                 "把游戏文件夹或 .zip 压缩包直接拖进本窗口即可！插着 U 盘/移动硬盘时可点「自动扫描」并「复制到本机」，之后拔盘也能永久游玩。"},
+                {"04", "存档与中文汉化说明",
+                 "导入 ZIP 或复制到本机时会自动迁移目录内的 Windows 存档（SAVE*.SAV），且原目录全程只读不修改。游戏内语言由你导入的资源/汉化包决定。"},
+            };
+            float tsize = 0.80f * em, bsize = 0.72f * em, bline = bsize * 1.42f;
+            for (auto const &st : steps) {
+                std::vector<std::string> blines = wrap(Font::ui, bsize, st.body, cw - 1.35f * em);
+                float ch = 0.65f * em + tsize * 1.3f + blines.size() * bline + 0.55f * em;
+                SDL_FRect cr = {x, y, cw, ch};
+                fill(cr, rgb(0x1e242e, 0.76f));
+                fill({cr.x, cr.y, 0.22f * em, cr.h}, kGold);
+                stroke({{cr.x, cr.y}, {cr.x + cr.w, cr.y}, {cr.x + cr.w, cr.y + cr.h}, {cr.x, cr.y + cr.h}}, true,
+                       density_, rgb(0x465262, 0.65f));
+                text(Font::display_bold, tsize, x + 0.68f * em, y + 0.42f * em,
+                     std::string(st.badge) + "  " + st.title, kGold, 0.03f);
+                float by = y + 0.42f * em + tsize * 1.35f;
+                for (size_t i = 0; i < blines.size(); ++i)
+                    text(Font::ui, bsize, x + 0.68f * em, by + i * bline, blines[i], kDim);
+                y += ch + 0.42f * em;
+            }
+            y += 0.25f * em;
+#if defined(__APPLE__) && !LAUNCHER_IMPORTS
+            float gbx = x;
+            gbx += small_button("auto_scan", gbx, y, "立即自动扫描", !busy_importing(), true) + 0.4f * em;
+            gbx += small_button("import_zip", gbx, y, "导入 ZIP…", !busy_importing()) + 0.4f * em;
+            small_button("change", gbx, y, "选择目录…", !busy_importing());
+            y += sbh + 0.5f * em;
+#endif
         } else {
             // The game the player would start: the focused game button, else the game played last.
             int selected = focus_ == "yr" ? RA2_ENGINE_YR : focus_ == "ra2" ? RA2_ENGINE_RA2
@@ -1279,9 +1549,10 @@ private:
             y += gap - 0.5f * em;
 
             if (first_run) {
-                std::string note = LAUNCHER_IMPORTS ? "请导入您拷贝到“文件”中的红警 2 游戏目录。"
-                                                    : "请选择本机《红警 2 / 尤里的复仇》游戏文件夹（含 ra2.mix 与 game.exe）。";
-                float size = 0.82f * em;
+                std::string note = LAUNCHER_IMPORTS
+                    ? "请导入您拷贝到“文件”中的红警 2 游戏目录。"
+                    : "把 Windows 红警 2 / 尤里复仇文件夹或 .zip 压缩包直接拖入窗口即可导入；也可点击下方「自动扫描」查找外接硬盘/下载目录。";
+                float size = 0.80f * em;
                 std::vector<std::string> lines = wrap(Font::ui, size, note, cw - 0.9f * size);
                 float nh = lines.size() * size * 1.38f;
                 fill({x, y, 0.2f * size, nh}, kRed);
@@ -1293,7 +1564,7 @@ private:
                 text(Font::ui, size, x, y, "游戏资源", kDim);
                 text(Font::mono, size, x, y + line + 0.25f * size, "已导入应用目录", kFg);
 #else
-                text(Font::ui, size, x, y, "游戏资源目录", kDim);
+                text(Font::ui, size, x, y, "游戏资源目录（支持直接拖入文件夹或 .zip 更换）", kDim);
                 text(Font::mono, size, x, y + line + 0.25f * size, fit(Font::mono, size, data_dir_, cw), kFg);
 #endif
                 y += 2 * line + 0.25f * size + gap * 0.85f;
@@ -1307,13 +1578,33 @@ private:
             }
 #if LAUNCHER_IMPORTS
             small_button("import", x, y, "导入游戏文件…", !picking_, first_run);
+            y += sbh + gap * 0.85f;
+#elif defined(__APPLE__)
+            bool busy = busy_importing();
+            float bx = x;
+            bx += small_button("change", bx, y, first_run ? "选择目录…" : "更换目录…", !busy, first_run) + 0.38f * em;
+            bx += small_button("import_zip", bx, y, "导入 ZIP…", !busy) + 0.38f * em;
+            if (first_run) {
+                small_button("auto_scan", bx, y, "自动扫描", !busy);
+            } else if (!local_game_data_dir().empty() && data_dir_ != local_game_data_dir()) {
+                small_button("copy_local", bx, y, "复制到本机", !busy, gamefiles::is_external_volume(data_dir_));
+            } else {
+                small_button("recheck", bx, y, "重新检测", !busy);
+            }
+            y += sbh + 0.42f * em;
+            float bx2 = x;
+            bx2 += small_button("mac_enh", bx2, y, "画质与增强设置", !busy) + 0.38f * em;
+            bx2 += small_button("import_guide", bx2, y, "Windows 导入教程", !busy) + 0.38f * em;
+            if (!first_run && !local_game_data_dir().empty() && data_dir_ != local_game_data_dir())
+                small_button("recheck", bx2, y, "重新检测", !busy);
+            y += sbh + gap * 0.85f;
 #else
             float bx = x;
             bx += small_button("change", bx, y, first_run ? "选择游戏目录…" : "更换目录…", !picking_, first_run) + 0.45f * em;
             if (!first_run) bx += small_button("recheck", bx, y, "重新检测", !picking_) + 0.45f * em;
             small_button("mac_enh", bx, y, first_run ? "Mac 增强设置" : "增强设置", !picking_);
-#endif
             y += sbh + gap * 0.85f;
+#endif
 
             if (!first_run) {
                 // "Start directly next time": the box and its label are one button.
@@ -1416,6 +1707,22 @@ private:
                 }
             }
 #endif
+        }
+
+        // Visual drag-and-drop overlay when dragging a Windows folder or .zip over the window.
+        if (dragging_file_) {
+            fill({0, 0, W, H}, rgb(0x070a0f, 0.78f));
+            float bw = fminf(W * 0.62f, 36.0f * em), bh = 11.0f * em;
+            SDL_FRect box = {(W - bw) * 0.5f, (H - bh) * 0.5f, bw, bh};
+            float cut = 1.1f * em;
+            polygon(clipped(box, cut), rgb(0x1a1e28, 0.94f), rgb(0x10131a, 0.96f), box.y, box.y + box.h);
+            stroke(clipped(box, cut), true, 2.2f * density_, kGold);
+            std::string title = "松开鼠标即可导入 Windows 游戏文件";
+            std::string sub = "支持直接拖入游戏文件夹、game.exe / ra2.mix 或 .zip 压缩包";
+            float tw = text_->width(Font::display_bold, 1.35f * em, title, 0.04f);
+            float sw = text_->width(Font::ui, 0.86f * em, sub, 0.02f);
+            text(Font::display_bold, 1.35f * em, box.x + (box.w - tw) * 0.5f, box.y + 3.1f * em, title, kGold, 0.04f);
+            text(Font::ui, 0.86f * em, box.x + (box.w - sw) * 0.5f, box.y + 6.0f * em, sub, kFg, 0.02f);
         }
     }
 
