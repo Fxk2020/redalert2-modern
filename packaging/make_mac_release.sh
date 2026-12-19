@@ -126,7 +126,7 @@ for bin in \
     printf '  OK  %-24s arch=%s  minos=%s\n' "$(basename "$bin")" "$arch" "$minos"
 done
 
-for notice in LICENSE.txt SOURCE.txt THIRD_PARTY.md SDL3-LICENSE.txt; do
+for notice in LICENSE SOURCE.txt THIRD_PARTY.md SDL3-LICENSE.txt; do
     [[ -f "$APP_SRC/Contents/Resources/licenses/$notice" ]] || fail "Missing licence/provenance file: $notice"
 done
 
