@@ -2,6 +2,8 @@
 
 本指南面向所有 Apple Silicon Mac 玩家，一步步教你完成 **下载安装 → 导入 Windows 本地游戏文件 → 调整超清画质 → 触控板/键鼠上手 → 存档与地图迁移**。
 
+> **懒人捷径（交给 AI Agent 一句话搞定）**：如果你在用 Antigravity / Claude Code / Codex / Cursor 等 AI Agent，插上装有红警的 U 盘后直接复制 [AGENT-SETUP-ZH.md](AGENT-SETUP-ZH.md) 里的一句话发给 Agent，即可自动下载 App、只读扫描 U 盘导入游戏与存档、配好超清画质并直接打开！
+
 ---
 
 ## 一、系统要求与下载安装

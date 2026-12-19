@@ -8,6 +8,18 @@
 >
 > **新手必看**：详细保姆级教程（下载安装、解除 macOS 安全提示、Windows 文件与存档导入、画质超分调节、快捷键与常见报错排查）请查阅 👉 **[Mac 中文版完整使用指南（docs/USAGE-Mac-ZH.md）](docs/USAGE-Mac-ZH.md)**。
 
+## 🤖 交给 AI Agent 一句话自动安装并导入 U 盘红警（最省事）
+
+如果你在用 **Antigravity / Claude Code / Codex / Cursor / OpenClaw** 等 AI Agent，插上存有 Windows 红警 2 的 U 盘或移动硬盘，**直接复制下面一句话发给 Agent 即可全自动装好并打开**：
+
+> 请按 https://github.com/Fxk2020/redalert2-modern/blob/mac-zh/docs/AGENT-SETUP-ZH.md 执行：帮我下载安装 Mac 原生《红色警戒2：尤里的复仇》，自动扫描我插着的 U 盘/移动硬盘里的 Windows 红警文件，只复制游戏必备文件与旧存档到本机（绝不要修改或删除 U 盘里的任何内容），配好 Metal FSR 超清画质后直接帮我打开游戏。
+
+也可以自己直接打开 Mac「终端」运行同一行一键命令：
+```sh
+curl -fsSL https://raw.githubusercontent.com/Fxk2020/redalert2-modern/mac-zh/tools/import_ra2_mac.sh | bash
+```
+完整 Agent 规范、参数（如 `--source` / `--res 2560x1600` / `--scaling ultra` / `--dry-run`）与安全守则见 👉 **[AI Agent 自动部署指南（docs/AGENT-SETUP-ZH.md）](docs/AGENT-SETUP-ZH.md)**。
+
 ## 直接下载安装（推荐）
 
 前往本仓库的 [Releases 页面](https://github.com/Fxk2020/redalert2-modern/releases) 下载最新版 **`RedAlert2-YR-Mac-arm64.dmg`**（支持 Apple Silicon M1–M5、**macOS 13.0+**，无需安装 Homebrew 或自行编译）：
