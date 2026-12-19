@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Modified for the macOS Chinese fork by Fxk2020, 2026-12-19. See THIRD_PARTY.md.
 // The app mode of the SDL host (packaging/README.md): what RA2.app adds to the
 // plain ra2-native binary when it is launched from Finder (and, later, the iOS app).
 //   - First-run setup: the user picks the installed game folder (validated:
@@ -278,12 +279,9 @@ std::string pick_exe(std::string const &start)
     return path;
 }
 
-const char *const kTitle = kHostGame == ra2build::Game::yr ? "Yuri's Revenge" : "Red Alert 2";
-// The disclaimer on the first-launch prompts (lane P98; the release README and docs/PLAYING.md carry the same words).
+const char *const kTitle = kHostGame == ra2build::Game::yr ? "红色警戒 2：尤里的复仇" : "红色警戒 2";
 const char *const kDisclaimer =
-    "\n\nRA2 is an unofficial native port, not affiliated with or endorsed by Electronic Arts. \"Command & Conquer\" and "
-    "\"Red Alert\" are trademarks of Electronic Arts Inc. No game data is included: you need your own legally obtained "
-    "copy (version 1.006, or the Steam or EA app Ultimate Collection).";
+    "\n\n本项目是非官方移植，与 Electronic Arts 无关联，未获其背书。Command & Conquer 和 Red Alert 为 Electronic Arts 的商标。请自备合法取得的游戏文件。本应用仅读取本地资源目录，不会修改原游戏文件夹；配置与存档独立保存在用户目录中。";
 
 // First-run setup (and every start: the saved choice is checked again).
 // Returns false when the user quits. RA2_NATIVE_SETUP=1 (or --setup) asks for
@@ -293,14 +291,12 @@ bool setup(Settings &settings, bool force, std::string &data_dir, std::string &g
     std::string dir = settings.get("data_dir");
     std::string note;
     if (!force && !dir.empty() && !is_dir(dir))
-        note = "The game folder chosen before is not available:\n" + dir + "\n(Is its drive connected?)\n\n";
+        note = "上次选择的游戏目录当前不可用：\n" + dir + "\n（请检查外置硬盘或目录是否已被移动）\n\n";
     while (force || dir.empty() || !is_dir(dir) || !missing_mix(dir).empty()) {
         if (!force && is_dir(dir) && note.empty())
-            note = dir + "\nno longer looks like a Red Alert 2 folder (missing " + missing_mix(dir) + ").\n\n";
+            note = dir + "\n中缺少必要的游戏资源文件：" + missing_mix(dir) + "\n\n";
         force = false;
-        int b = ask(kTitle, note + "Choose the folder where Red Alert 2 is installed (it holds ra2.mix and game.exe).\n\n"
-                    "The game reads its files from there and never changes them; settings and saved games are "
-                    "kept " + std::string(kOwnFiles) + "." + kDisclaimer, {"Choose Folder…", "Quit"});
+        int b = ask(kTitle, note + "请选择本机《红色警戒 2》游戏目录（需包含 ra2.mix 与 game.exe，游玩尤里的复仇需包含 ra2md.mix 与 gamemd.exe）。" + kDisclaimer, {"选择游戏目录…", "退出"});
         if (b != 0) return false;
         std::string chosen = pick_folder(is_dir(dir) ? dir : "");
         if (chosen.empty()) return false;
@@ -309,8 +305,7 @@ bool setup(Settings &settings, bool force, std::string &data_dir, std::string &g
             chosen.pop_back();
         dir = chosen;
         std::string missing = missing_mix(dir);
-        note = missing.empty() ? "" : dir + "\ndoes not look like a Red Alert 2 installation: " + missing +
-                                          (missing.find(',') != std::string::npos ? " are" : " is") + " missing.\n\n";
+        note = missing.empty() ? "" : dir + "\n不是有效的红警 2 目录，缺少：" + missing + "\n\n";
         if (!missing.empty()) {
             force = true;
             dir.clear();
@@ -346,17 +341,15 @@ bool setup(Settings &settings, bool force, std::string &data_dir, std::string &g
     };
     std::string sizes = bytes(size);
     std::string why = state == Exe::missing
-        ? "There is no game.exe in\n" + dir + "\n\n"
-        : "The game.exe in this folder is a build of Red Alert 2 the native game cannot read (" + sizes + ", SHA-256 " +
-              digest.substr(0, 16) + "…: " + exe_reason() + ").\n\n" +
+        ? "目录中未找到 " + std::string(ra2build::exe_name(kHostGame)) + "：\n" + dir + "\n\n"
+        : "目录中的 " + std::string(ra2build::exe_name(kHostGame)) + " 版本不受支持（" + sizes + "，SHA-256 " +
+              digest.substr(0, 16) + "…：" + exe_reason() + "）。\n\n" +
               ra2build::refusal_advice(kHostGame, digest) + "\n\n";
-    std::string supported = std::string("The native game reads its tables and dialogs from ") +
+    std::string supported = std::string("原生引擎需要从标准版本读取静态数据表（") +
                             ra2build::supported_builds_text(kHostGame) +
-                            ". Any other build is refused: its data may sit at other addresses, and reading it there "
-                            "would give wrong tables.\n\nIf you have a supported game.exe elsewhere (for example a "
-                            "backup), choose it. Otherwise the game cannot start.";
+                            "）。如果你在其它位置有受支持版本的 " + ra2build::exe_name(kHostGame) + "，可点击下方按钮单独指定。";
     for (;;) {
-        int b = ask(kTitle, why + supported, {"Choose game.exe…", "Quit"}, true);
+        int b = ask(kTitle, why + supported, {"选择主程序文件…", "退出"}, true);
         if (b != 0) return false;
         std::string chosen = pick_exe(dir);
         if (chosen.empty()) return false;
@@ -781,7 +774,7 @@ int crash_report(const char *path)
         fprintf(stderr, "%s\n", message.c_str());
         return 1;
     }
-    int b = ask("RA2 stopped", message, {"OK", "Show Log"}, true);
+    int b = ask("红色警戒 2 意外停止", message, {"好", "在 Finder 中查看日志"}, true);
     if (b == 1 && strcmp(path, "-")) hostos::reveal_file(path);
     SDL_Quit();
     return 0;

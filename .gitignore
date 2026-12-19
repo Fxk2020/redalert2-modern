@@ -17,3 +17,23 @@ __pycache__/
 *.SAV
 # The binary release (packaging/make_release.sh)
 /dist/
+
+# macOS app bundles and user maps stay local.
+*.app/
+GameData/
+*.EXE
+*.MIX
+*.MMX
+*.YRM
+*.MPR
+*.INI
+*.yrm
+*.mpr
+*.map
+*.csf
+*.shp
+*.vxl
+*.hva
+*.aud
+*.wav
+*.ini

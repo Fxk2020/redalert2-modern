@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Modified for the macOS Chinese fork by Fxk2020, 2026-12-19. -->
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>en</string>
+	<string>zh_CN</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>zh_CN</string>
+		<string>en</string>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>RA2</string>
 	<key>CFBundleIconFile</key>
@@ -13,9 +19,9 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>RA2</string>
+	<string>红色警戒 2</string>
 	<key>CFBundleDisplayName</key>
-	<string>RA2</string>
+	<string>红色警戒 2</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -37,14 +43,14 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>Unofficial native port, not affiliated with or endorsed by Electronic Arts. Command &amp; Conquer and Red Alert are trademarks of Electronic Arts Inc. No game data is included: RA2 reads your own installed copy. Licensed under the GNU GPL v3 or later.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>RA2 reads the game's files from your installed game folder.</string>
+	<string>红色警戒 2 需要读取您本地磁盘中的游戏资源目录。</string>
 	<key>NSNetworkVolumesUsageDescription</key>
-	<string>RA2 reads the game's files from your installed game folder.</string>
+	<string>红色警戒 2 需要读取您网络驱动器中的游戏资源目录。</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>RA2 reads the game's files from your installed game folder.</string>
+	<string>红色警戒 2 需要读取文稿目录中的游戏资源文件。</string>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>RA2 reads the game's files from your installed game folder.</string>
+	<string>红色警戒 2 需要读取桌面中的游戏资源文件。</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>RA2 reads the game's files from your installed game folder.</string>
+	<string>红色警戒 2 需要读取下载目录中的游戏资源文件。</string>
 </dict>
 </plist>

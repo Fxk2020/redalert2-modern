@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Modified for the macOS Chinese fork by Fxk2020, 2026-12-19. See THIRD_PARTY.md.
 // The SDL3 side of the Win32 seam (ra2port::Host): the game's main window, the
 // event pump that turns SDL input into the Win32 messages the recovered window
 // procedure expects, and presentation of the DirectDraw primary surface.
@@ -875,11 +876,11 @@ void quit()
         bool was_fullscreen = is_fullscreen();
         if (was_fullscreen) set_fullscreen(false);
         const SDL_MessageBoxButtonData buttons[] = {
-            {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "Quit"},
-            {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 1, "Cancel"},
+            {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "退出"},
+            {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 1, "取消"},
         };
-        const SDL_MessageBoxData box = {SDL_MESSAGEBOX_WARNING, window, "RA2",
-                                        "Quit the game?\n\nA game in progress is not saved.", 2, buttons, nullptr};
+        const SDL_MessageBoxData box = {SDL_MESSAGEBOX_WARNING, window, "红色警戒 2",
+                                        "确定要退出游戏吗？\n\n未保存的对战进度将不会保留。", 2, buttons, nullptr};
         int pressed = 0;
         if (SDL_ShowMessageBox(&box, &pressed) && pressed != 0) {
             fprintf(stderr, "host: quit cancelled\n");
@@ -1736,12 +1737,29 @@ void pump_events()
             break;
         case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP: {
             // Command-key shortcuts are the Mac's, never the game's: Cmd+Return
-            // and Cmd+F toggle fullscreen (Alt+Return too, as Windows ports do);
+            // and Cmd+F toggle fullscreen, Cmd+/-/0 zoom the map, Cmd+M minimizes;
             // Cmd+Q reaches SDL_EVENT_QUIT through the app menu.
             bool down_key = e.type == SDL_EVENT_KEY_DOWN;
             if (e.key.mod & SDL_KMOD_GUI) {
-                if (down_key && !e.key.repeat && (e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER || e.key.key == SDLK_F))
-                    set_fullscreen(!is_fullscreen());
+                if (down_key && !e.key.repeat) {
+                    if (e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER || e.key.key == SDLK_F) {
+                        set_fullscreen(!is_fullscreen());
+                    } else if (e.key.key == SDLK_M && window) {
+                        SDL_MinimizeWindow(window);
+                    } else if (e.key.key == SDLK_EQUALS || e.key.key == SDLK_PLUS || e.key.key == SDLK_KP_PLUS) {
+                        float mx = 0, my = 0;
+                        SDL_GetMouseState(&mx, &my);
+                        zoom_at(1.18, mx, my);
+                    } else if (e.key.key == SDLK_MINUS || e.key.key == SDLK_KP_MINUS) {
+                        float mx = 0, my = 0;
+                        SDL_GetMouseState(&mx, &my);
+                        zoom_at(1.0 / 1.18, mx, my);
+                    } else if ((e.key.key == SDLK_0 || e.key.key == SDLK_KP_0) && map_zoom > 0.01) {
+                        float mx = 0, my = 0;
+                        SDL_GetMouseState(&mx, &my);
+                        zoom_at(1.0 / map_zoom, mx, my);
+                    }
+                }
                 break;
             }
             if (down_key && !e.key.repeat && (e.key.mod & SDL_KMOD_ALT) && e.key.key == SDLK_RETURN) {
@@ -1781,8 +1799,21 @@ void pump_events()
             if (e.button.which == SDL_TOUCH_MOUSEID) break;
             clamp_to_picture(e.button.x, e.button.y);
             if (e.button.button != SDL_BUTTON_LEFT && e.button.button != SDL_BUTTON_RIGHT) break;
-            if (e.button.button == SDL_BUTTON_LEFT && e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) left_press_touch = false;
-            mouse_button(e.button.button == SDL_BUTTON_RIGHT ? 1 : 0, e.type == SDL_EVENT_MOUSE_BUTTON_DOWN, e.button.x, e.button.y);
+            bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+            int btn = e.button.button == SDL_BUTTON_RIGHT ? 1 : 0;
+#if defined(__APPLE__) && !TARGET_OS_IPHONE
+            // Mac trackpad convenience: Cmd+Click acts as Right-Click (latched across down/up).
+            static bool cmd_right_latched = false;
+            if (btn == 0 && down && (SDL_GetModState() & SDL_KMOD_GUI)) {
+                cmd_right_latched = true;
+                btn = 1;
+            } else if (btn == 0 && !down && cmd_right_latched) {
+                cmd_right_latched = false;
+                btn = 1;
+            }
+#endif
+            if (btn == 0 && down) left_press_touch = false;
+            mouse_button(btn, down, e.button.x, e.button.y);
             break;
         }
         case SDL_EVENT_FINGER_DOWN: case SDL_EVENT_FINGER_MOTION: case SDL_EVENT_FINGER_UP: case SDL_EVENT_FINGER_CANCELED:
@@ -1827,6 +1858,13 @@ void pump_events()
                 if (zoom_at(pow(1.1, gy), ww, wh)) break;
             }
             if (precise && !over_sidebar) {
+                if ((SDL_GetModState() & SDL_KMOD_ALT) && e.wheel.y != 0) {
+                    // Option + two-finger vertical trackpad scroll zooms smoothly about pointer
+                    float gy = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
+                    float ww = 0, wh = 0;
+                    game_to_window(wx, wy, &ww, &wh);
+                    if (zoom_at(pow(1.06, gy), ww, wh)) break;
+                }
                 // A new gesture (or one that ended in the menus, where no frame
                 // runs) starts from nothing.
                 if (pan_last_ms && SDL_GetTicks() - pan_last_ms > 250) pan_dx = pan_dy = pan_wheel = 0;
@@ -2019,7 +2057,7 @@ SDL_Texture *menu_blur[4] = {nullptr, nullptr, nullptr, nullptr};
 // box at its top left (lane P100).
 bool menu_fill_active(double panel[4])
 {
-    if (!menu_fill_on || !texture) return false;
+    if (!(menu_fill_on || menu_scale_fit) || !texture) return false;
     int bw = 0, bh = 0;
     if (dialog_box_shown(&bw, &bh)) {
         panel[0] = panel[1] = 0;
@@ -2074,12 +2112,26 @@ bool fill_menu_bands(float density)
                       (float)(ch * density)};
     SDL_RenderTexture(renderer, menu_blur[3], nullptr, &back);
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 150);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, menu_scale_fit ? 172 : 150);
     SDL_FRect whole = {0, 0, (float)(ww * density), (float)(wh * density)};
     SDL_RenderFillRect(renderer, &whole);
-    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
     SDL_FRect src = {(float)gx0, (float)gy0, (float)gw, (float)gh};
     SDL_FRect panel = {(float)(wx0 * density), (float)(wy0 * density), (float)(gw * scale * density), (float)(gh * scale * density)};
+    if (menu_scale_fit && panel.x > 1.0f) {
+        // Subtle metallic bezel shadow & highlight framing the full-height menu over the blurred widescreen side-bands.
+        float bw = fmaxf(1.0f, density);
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 180);
+        SDL_FRect sl = {panel.x - 6 * bw, panel.y, 6 * bw, panel.h};
+        SDL_FRect sr = {panel.x + panel.w, panel.y, 6 * bw, panel.h};
+        SDL_RenderFillRect(renderer, &sl);
+        SDL_RenderFillRect(renderer, &sr);
+        SDL_SetRenderDrawColor(renderer, 165, 58, 52, 160);
+        SDL_FRect el = {panel.x - bw, panel.y, bw, panel.h};
+        SDL_FRect er = {panel.x + panel.w, panel.y, bw, panel.h};
+        SDL_RenderFillRect(renderer, &el);
+        SDL_RenderFillRect(renderer, &er);
+    }
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
     SDL_RenderTexture(renderer, texture, &src, &panel);
     return true;
 }
@@ -3235,7 +3287,7 @@ void update_widescreen_modes()
         if (const SDL_DisplayMode *mode = SDL_GetDesktopDisplayMode(display))
             rows = (int)(mode->h * (mode->pixel_density > 0 ? mode->pixel_density : 1.0f) + 0.5f);
     }
-    static const int kLines[] = {480, 600, 720, 768, 900, 1024, 1080, 1200, 1440};
+    static const int kLines[] = {480, 600, 720, 768, 900, 1024, 1080, 1200, 1440, 1600};
     int pairs[2 * (sizeof kLines / sizeof kLines[0])];
     int count = 0;
     double aspect = (double)ww / wh;

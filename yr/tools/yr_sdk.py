@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Modified for the macOS Chinese fork by Fxk2020, 2026-12-19. See THIRD_PARTY.md.
 """The Win32/DirectX headers for the native YR build (lane Y1), generated at configure time.
 
 ra2-decomp's tree includes the system headers (<windows.h>, <ddraw.h>, <dsound.h>, <comdef.h>, ...).
@@ -146,8 +147,24 @@ def rewrite(text, name=''):
     text = PREPEND.get(name, '') + text
     for old, new in POST.get(name, ()):
         if old not in text:
+            if name == 'corecrt.h' and 'mbstate_t' not in text:
+                continue
             raise SystemExit('yr_sdk: %s: patch text not found: %r' % (name, old[:60]))
         text = text.replace(old, new)
+    if name == 'wchar.h' and 'typedef _Mbstatet mbstate_t;' in text:
+        old_mb = (
+            '#if defined(_UCRT) || defined(__LARGE_MBSTATE_T)\n'
+            '  typedef struct _Mbstatet {\n'
+            '    unsigned long _Wchar;\n'
+            '    unsigned short _Byte, _State;\n'
+            '  } _Mbstatet;\n'
+            '  typedef _Mbstatet mbstate_t;\n'
+            '#else\n'
+            '  typedef int mbstate_t;\n'
+            '#endif'
+        )
+        if old_mb in text:
+            text = text.replace(old_mb, '#if !defined(__APPLE__) && !defined(__linux__)\n' + old_mb + '\n#endif')
     if name == 'winuser.h':
         # Win64 headers withdraw the Win32 window-data names (DWL_USER, GWL_USERDATA, ...): the YR
         # tree uses them and the port rewrites send those calls to pointer-sized storage.

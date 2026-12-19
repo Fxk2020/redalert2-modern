@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Modified for the macOS Chinese fork by Fxk2020, 2026-12-19. See THIRD_PARTY.md.
 # Packages a built ra2-native as RA2.app (README.md in this folder).
 #   packaging/make_app.sh <path/to/ra2-native> [<output folder>]
 #   packaging/make_app.sh --one-game <path/to/ra2yr-native> [<output folder>]
@@ -77,6 +78,11 @@ sed -e "s/@VERSION@/$version/" -e "s/@BUILD@/$build/" -e "s/@MINOS@/$minos/" \
     "$here/Info.plist.in" > "$contents/Info.plist"
 plutil -lint "$contents/Info.plist" >/dev/null
 printf 'APPL????' > "$contents/PkgInfo"
+mkdir -p "$contents/Resources/zh_Hans.lproj"
+cat > "$contents/Resources/zh_Hans.lproj/InfoPlist.strings" <<'LOCEOF'
+"CFBundleDisplayName" = "红色警戒 2";
+"CFBundleName" = "红色警戒 2";
+LOCEOF
 
 # The icon (make_icon.py: plain shapes) at every size the iconset takes.
 python3 -I "$here/make_icon.py" "$work/icon.png"

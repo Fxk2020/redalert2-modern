@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Modified for the macOS Chinese fork by Fxk2020, 2026-12-19. See THIRD_PARTY.md.
 // KERNEL32 on POSIX: files, directories, time, memory, threads, synchronisation
 // and the small string/locale helpers the recovered code imports. Behaviour
 // follows the Win32 contract the game relies on; anything else is a logged
@@ -28,6 +29,9 @@
 #include <unistd.h>
 #include <utime.h>
 #include <vector>
+#ifdef __APPLE__
+#include <dlfcn.h>
+#endif
 
 using namespace ra2port;
 
@@ -1046,10 +1050,101 @@ static const WCHAR CP1252_HIGH[32] = {
     0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
     0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178};
 
+static bool decode_utf8_to_utf16(const unsigned char *s, int len, std::vector<WCHAR> &out)
+{
+    out.clear();
+    out.reserve((size_t)len);
+    int i = 0;
+    while (i < len) {
+        unsigned char c = s[i];
+        if (c < 0x80) {
+            out.push_back((WCHAR)c);
+            ++i;
+        } else if ((c & 0xE0) == 0xC0) {
+            if (i + 1 >= len || (s[i + 1] & 0xC0) != 0x80) return false;
+            uint32_t cp = ((uint32_t)(c & 0x1F) << 6) | (uint32_t)(s[i + 1] & 0x3F);
+            if (cp < 0x80) return false;
+            out.push_back((WCHAR)cp);
+            i += 2;
+        } else if ((c & 0xF0) == 0xE0) {
+            if (i + 2 >= len || (s[i + 1] & 0xC0) != 0x80 || (s[i + 2] & 0xC0) != 0x80) return false;
+            uint32_t cp = ((uint32_t)(c & 0x0F) << 12) | ((uint32_t)(s[i + 1] & 0x3F) << 6) | (uint32_t)(s[i + 2] & 0x3F);
+            if (cp < 0x800 || (cp >= 0xD800 && cp <= 0xDFFF)) return false;
+            out.push_back((WCHAR)cp);
+            i += 3;
+        } else if ((c & 0xF8) == 0xF0) {
+            if (i + 3 >= len || (s[i + 1] & 0xC0) != 0x80 || (s[i + 2] & 0xC0) != 0x80 || (s[i + 3] & 0xC0) != 0x80) return false;
+            uint32_t cp = ((uint32_t)(c & 0x07) << 18) | ((uint32_t)(s[i + 1] & 0x3F) << 12) | ((uint32_t)(s[i + 2] & 0x3F) << 6) | (uint32_t)(s[i + 3] & 0x3F);
+            if (cp < 0x10000 || cp > 0x10FFFF) return false;
+            cp -= 0x10000;
+            out.push_back((WCHAR)(0xD800 + (cp >> 10)));
+            out.push_back((WCHAR)(0xDC00 + (cp & 0x3FF)));
+            i += 4;
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
+#ifdef __APPLE__
+static bool decode_gb18030_to_utf16(const char *s, int len, std::vector<WCHAR> &out)
+{
+    typedef void *(*fn_open)(const char *, const char *);
+    typedef size_t (*fn_conv)(void *, char **, size_t *, char **, size_t *);
+    typedef int (*fn_close)(void *);
+    static bool init = false;
+    static fn_open p_open = nullptr;
+    static fn_conv p_conv = nullptr;
+    static fn_close p_close = nullptr;
+    if (!init) {
+        init = true;
+        if (void *h = dlopen("/usr/lib/libiconv.2.dylib", RTLD_LAZY)) {
+            p_open = (fn_open)dlsym(h, "iconv_open");
+            p_conv = (fn_conv)dlsym(h, "iconv");
+            p_close = (fn_close)dlsym(h, "iconv_close");
+        }
+    }
+    if (!p_open || !p_conv || !p_close) return false;
+    void *cd = p_open("UTF-16LE", "GB18030");
+    if (cd == (void *)-1) return false;
+    out.assign((size_t)len * 2 + 4, 0);
+    char *in_ptr = const_cast<char *>(s);
+    size_t in_left = (size_t)len;
+    char *out_ptr = reinterpret_cast<char *>(out.data());
+    size_t out_left = out.size() * sizeof(WCHAR);
+    size_t r = p_conv(cd, &in_ptr, &in_left, &out_ptr, &out_left);
+    p_close(cd);
+    if (r == (size_t)-1 || in_left != 0) return false;
+    size_t produced = (out.size() * sizeof(WCHAR) - out_left) / sizeof(WCHAR);
+    out.resize(produced);
+    return true;
+}
+#endif
+
 int MultiByteToWideChar(UINT code_page, DWORD flags, const char *text, int length, WCHAR *out, int size)
 {
     (void)code_page; (void)flags;
+    if (!text) return 0;
     if (length < 0) length = (int)strlen(text) + 1;
+    bool has_high = false;
+    for (int i = 0; i < length; ++i) {
+        if ((unsigned char)text[i] >= 0x80) { has_high = true; break; }
+    }
+    if (has_high) {
+        std::vector<WCHAR> decoded;
+        bool ok = decode_utf8_to_utf16((const unsigned char *)text, length, decoded);
+#ifdef __APPLE__
+        if (!ok) ok = decode_gb18030_to_utf16(text, length, decoded);
+#endif
+        if (ok) {
+            int total = (int)decoded.size();
+            if (size == 0) return total;
+            int n = total < size ? total : size;
+            memcpy(out, decoded.data(), (size_t)n * sizeof(WCHAR));
+            return n;
+        }
+    }
     if (size == 0) return length;
     int n = length < size ? length : size;
     for (int i = 0; i < n; ++i) {

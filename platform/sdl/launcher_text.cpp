@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Modified for the macOS Chinese fork by Fxk2020, 2026-12-19. See THIRD_PARTY.md.
 // The launcher's TrueType text (launcher_text.hpp; lane P106 round 2). stb_truetype (Sean Barrett, public
 // domain / MIT, RA2_LAUNCHER_ASSETS: THIRD_PARTY.md) compiled into this file alone, its functions static.
 #include "launcher_text.hpp"
@@ -9,6 +10,12 @@
 #include <map>
 #include <tuple>
 #include <vector>
+#if defined(__APPLE__)
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #define STB_TRUETYPE_IMPLEMENTATION
 #define STBTT_STATIC
@@ -46,16 +53,98 @@ uint32_t next_codepoint(std::string const &s, size_t &i)
 }
 }  // namespace
 
+struct MappedFont {
+    const unsigned char *data = nullptr;
+    size_t size = 0;
+    stbtt_fontinfo info = {};
+    bool loaded = false;
+
+    void close()
+    {
+#if defined(__APPLE__)
+        if (data && size) munmap(const_cast<unsigned char *>(data), size);
+#endif
+        data = nullptr;
+        size = 0;
+        loaded = false;
+    }
+
+    bool open(const char *path, int preferred_index = 0)
+    {
+#if defined(__APPLE__)
+        int fd = ::open(path, O_RDONLY);
+        if (fd < 0) return false;
+        struct stat st = {};
+        if (fstat(fd, &st) != 0 || st.st_size <= 0) {
+            ::close(fd);
+            return false;
+        }
+        void *p = mmap(nullptr, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+        ::close(fd);
+        if (p == MAP_FAILED) return false;
+        const unsigned char *bytes = (const unsigned char *)p;
+        int nfonts = stbtt_GetNumberOfFonts(bytes);
+        int tries[2] = {preferred_index, 0};
+        for (int t = 0; t < 2; ++t) {
+            int idx = tries[t];
+            if (idx < 0 || idx >= nfonts) continue;
+            int off = stbtt_GetFontOffsetForIndex(bytes, idx);
+            if (off >= 0 && stbtt_InitFont(&info, bytes, off) && stbtt_FindGlyphIndex(&info, 0x7EA2) > 0) {
+                data = bytes;
+                size = (size_t)st.st_size;
+                loaded = true;
+                return true;
+            }
+        }
+        munmap(p, (size_t)st.st_size);
+#else
+        (void)path;
+        (void)preferred_index;
+#endif
+        return false;
+    }
+};
+
 struct Renderer::Impl {
     SDL_Renderer *renderer = nullptr;
     SDL_Texture *atlas = nullptr;
     stbtt_fontinfo fonts[kFonts];
+    MappedFont cjk_bold;
+    MappedFont cjk_regular;
     bool loaded = false;
     struct Glyph { SDL_FRect src; int x0, y0; bool empty; };
     std::map<std::tuple<int, int, uint32_t>, Glyph> glyphs;     // font, pixel size x 4, codepoint
     int shelf_x = 0, shelf_y = 0, shelf_h = 0;
 
-    float scale(Font f, float px) { return stbtt_ScaleForMappingEmToPixels(&fonts[f], px); }
+    ~Impl()
+    {
+        cjk_bold.close();
+        cjk_regular.close();
+    }
+
+    stbtt_fontinfo const *resolve(Font f, uint32_t cp, int *font_slot = nullptr) const
+    {
+        if (cp < 0x80 || stbtt_FindGlyphIndex(&fonts[f], (int)cp) != 0) {
+            if (font_slot) *font_slot = (int)f;
+            return &fonts[f];
+        }
+        bool bold = (f == Font::display_bold || f == Font::display);
+        MappedFont const &primary = bold ? cjk_bold : cjk_regular;
+        MappedFont const &secondary = bold ? cjk_regular : cjk_bold;
+        if (primary.loaded && stbtt_FindGlyphIndex(&primary.info, (int)cp) != 0) {
+            if (font_slot) *font_slot = kFonts + (bold ? 0 : 1);
+            return &primary.info;
+        }
+        if (secondary.loaded && stbtt_FindGlyphIndex(&secondary.info, (int)cp) != 0) {
+            if (font_slot) *font_slot = kFonts + (bold ? 1 : 0);
+            return &secondary.info;
+        }
+        if (font_slot) *font_slot = (int)f;
+        return &fonts[f];
+    }
+
+    float scale(stbtt_fontinfo const *fi, float px) const { return stbtt_ScaleForMappingEmToPixels(fi, px); }
+    float scale(Font f, float px) const { return stbtt_ScaleForMappingEmToPixels(&fonts[f], px); }
 
     void reset()
     {
@@ -65,12 +154,14 @@ struct Renderer::Impl {
 
     Glyph const *glyph(Font f, float px, uint32_t cp)
     {
-        auto key = std::make_tuple((int)f, (int)lroundf(px * 4), cp);
+        int slot = (int)f;
+        stbtt_fontinfo const *fi = resolve(f, cp, &slot);
+        auto key = std::make_tuple(slot, (int)lroundf(px * 4), cp);
         auto it = glyphs.find(key);
         if (it != glyphs.end()) return &it->second;
-        float s = scale(f, px);
+        float s = scale(fi, px);
         int w = 0, h = 0, x0 = 0, y0 = 0;
-        unsigned char *bitmap = stbtt_GetCodepointBitmap(&fonts[f], s, s, (int)cp, &w, &h, &x0, &y0);
+        unsigned char *bitmap = stbtt_GetCodepointBitmap(fi, s, s, (int)cp, &w, &h, &x0, &y0);
         Glyph g = {};
         g.x0 = x0, g.y0 = y0, g.empty = !bitmap || w <= 0 || h <= 0;
         if (!g.empty) {
@@ -102,10 +193,14 @@ struct Renderer::Impl {
 
     float advance(Font f, float px, uint32_t cp, uint32_t next)
     {
+        int slot_a = 0, slot_b = 0;
+        stbtt_fontinfo const *fa = resolve(f, cp, &slot_a);
+        stbtt_fontinfo const *fb = next ? resolve(f, next, &slot_b) : nullptr;
         int adv = 0, lsb = 0;
-        stbtt_GetCodepointHMetrics(&fonts[f], (int)cp, &adv, &lsb);
-        float a = adv * scale(f, px);
-        if (next) a += stbtt_GetCodepointKernAdvance(&fonts[f], (int)cp, (int)next) * scale(f, px);
+        stbtt_GetCodepointHMetrics(fa, (int)cp, &adv, &lsb);
+        float s = scale(fa, px);
+        float a = adv * s;
+        if (next && fa == fb) a += stbtt_GetCodepointKernAdvance(fa, (int)cp, (int)next) * s;
         return a;
     }
 };
@@ -117,6 +212,14 @@ Renderer::Renderer(SDL_Renderer *renderer) : impl_(new Impl)
                                          ra2_launcher_font_plex_sans, ra2_launcher_font_plex_mono};
     bool ok = true;
     for (int i = 0; i < kFonts; ++i) ok = ok && stbtt_InitFont(&impl_->fonts[i], data[i], stbtt_GetFontOffsetForIndex(data[i], 0));
+    // Load macOS system CJK TrueType fonts via read-only mmap for crisp Simplified Chinese rendering.
+    if (!impl_->cjk_bold.open("/System/Library/Fonts/STHeiti Medium.ttc", 0))
+        if (!impl_->cjk_bold.open("/System/Library/Fonts/Hiragino Sans GB.ttc", 2))
+            impl_->cjk_bold.open("/System/Library/Fonts/Supplemental/Arial Unicode.ttf", 0);
+    if (!impl_->cjk_regular.open("/System/Library/Fonts/Hiragino Sans GB.ttc", 0))
+        if (!impl_->cjk_regular.open("/System/Library/Fonts/STHeiti Light.ttc", 0))
+            if (!impl_->cjk_regular.open("/System/Library/Fonts/STHeiti Medium.ttc", 0))
+                impl_->cjk_regular.open("/System/Library/Fonts/Supplemental/Arial Unicode.ttf", 0);
     impl_->atlas = ok ? SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, kAtlas, kAtlas) : nullptr;
     if (impl_->atlas) {
         std::vector<uint8_t> clear((size_t)kAtlas * 4, 0);

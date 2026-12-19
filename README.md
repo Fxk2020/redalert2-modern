@@ -1,3 +1,55 @@
+# 红色警戒 2 · Mac 中文版
+
+在 Apple 芯片 Mac 上原生运行《红色警戒 2》和《尤里的复仇》。一个中文启动器，可以切换两款游戏，也可以调整分辨率、侧边栏大小和触控板操作。
+
+本分支基于 [meastes/redalert2-modern](https://github.com/meastes/redalert2-modern/tree/f94dd5b19484d2bc6df8466c6ab603965c70b114)，原生引擎和跨平台移植来自上游。这里公开的是 **Mac 中文适配与高清显示改动**。本项目为非官方移植，与 Electronic Arts 无关联，未获其背书。
+
+> **请自备合法取得的 Windows 版游戏文件。** 仓库仅提供源代码和构建依赖说明。游戏程序、地图、音乐、过场、汉化包及存档均需自行准备。游戏内语言取决于你提供的资源。
+
+## 在 Mac 上编译
+
+使用 Apple 芯片和原生 arm64 终端。先安装 [Xcode 命令行工具](https://developer.apple.com/xcode/resources/) 与 [Homebrew](https://brew.sh/zh-cn/)。如果终端中还没有编译器，先运行 `xcode-select --install` 并完成安装。
+
+```sh
+brew install cmake ninja mingw-w64 sdl3
+git clone --branch mac-zh https://github.com/Fxk2020/redalert2-modern.git
+cd redalert2-modern
+./rebuild-mac.sh
+open build/mac/RA2YR.app
+```
+
+脚本使用 Python 3 和 Homebrew 的 MinGW-w64 头文件，生成 arm64 应用，将 SDL3 打包进应用并验证本地临时签名。构建无需游戏文件，也不会替换「应用程序」里的旧版本。内存紧张时可用 `CMAKE_BUILD_PARALLEL_LEVEL=4 ./rebuild-mac.sh` 限制并行任务数。
+
+## 第一次进入游戏
+
+1. 把完整的游戏安装目录复制到 Mac，放在源码仓库之外。启动应用，点击「选择游戏目录…」，选中直接包含 `game.exe` 和 `ra2.mix` 的文件夹。运行资料片还要有 `gamemd.exe`、`ra2md.mix` 等配套文件。
+2. 打开「增强设置」，选择「Mac 推荐超清」可应用 **1920 × 1200**、1.5 倍侧边栏和 3 倍载具渲染设置。也可以选择原版经典预设。显示设置不会给原版贴图增加新细节。
+3. 返回主面板，选择「红色警戒 2」或「尤里的复仇」。本分支新增对一种 1.006 中文环境下的 `game.exe` 数据布局的识别，并修复部分自定义地图名乱码。其他发行版和模组能否运行，请以[版本检查](port/include/ra2port/game_builds.hpp)和实际测试为准。
+
+| Mac 操作 | 效果 |
+| --- | --- |
+| ⌘ + Return 或 ⌘ + F | 切换全屏 |
+| ⌘ + 加号、减号、0 | 放大、缩小、恢复地图缩放 |
+| 按住 ⌥ 并双指上下滑动 | 围绕指针位置缩放地图 |
+| ⌘ + 单击 | 模拟鼠标右键 |
+| ⌘ + M | 最小化窗口 |
+
+配置与存档保存在 `~/Library/Application Support/RA2Native/`，日志在 `~/Library/Logs/RA2Native/`。用过上游版本的玩家会共用这些设置，切换版本前建议备份存档。
+
+## 兼容性、源码及许可
+
+本分支在 Apple M5、macOS 27.2.1 上构建和验证。其他平台的构建方式与已知问题见下方上游说明及[游玩指南](docs/PLAYING.md)。首次构建后得到的是供本机使用的应用，未经过 Apple 公证。
+
+- 中文启动器与输入处理在 [platform/sdl](platform/sdl)，程序版本识别和字符转换在 [port](port)。
+- 资料片的地图名修正在 [yr/fixups.json](yr/fixups.json) 中应用，保留上游固定版本的第三方源码及校验清单。
+- 代码按 [GPL-3.0-or-later](LICENSE) 发布。第三方项目的署名和授权见 [THIRD_PARTY.md](THIRD_PARTY.md)。Command & Conquer 和 Red Alert 为 Electronic Arts Inc. 的商标。游戏资源不在代码许可证授权范围内。
+
+---
+
+## 上游原始说明 · Upstream README
+
+以下保留上游的构建、测试和移植记录。使用此分支在 Mac 上构建中文版本时，请按照本文开头的步骤操作。
+
 # redalert2-modern
 
 Red Alert 2 and Yuri's Revenge as native apps for the Mac (Apple silicon), iPhone/iPad and Windows (x86_64). Red Alert 2

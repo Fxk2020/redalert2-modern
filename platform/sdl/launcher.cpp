@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Modified for the macOS Chinese fork by Fxk2020, 2026-12-19. See THIRD_PARTY.md.
 // The combined app's launcher (lane P106, issue #9; launcher.hpp). One file for the Mac, Windows and iOS, drawn with
 // SDL's renderer. Round 2 (the user's choice of the "themed" mockup): the game's own shell backdrop fills the window
 // (launcher_art.cpp: MNSCRNL.SHP with SHELL.PAL, read from the player's ra2.mix at run time; without a folder, or
@@ -48,6 +49,8 @@ namespace {
 using launcher_text::Font;
 
 const char *game_name(int game) { return game == RA2_ENGINE_YR ? "Yuri's Revenge" : "Red Alert 2"; }
+const char *game_label(int game) { return game == RA2_ENGINE_YR ? "尤里的复仇" : "红色警戒 2"; }
+const char *game_sub_en(int game) { return game == RA2_ENGINE_YR ? "YURI'S REVENGE" : "RED ALERT 2"; }
 ra2build::Game build_game(int game) { return game == RA2_ENGINE_YR ? ra2build::Game::yr : ra2build::Game::ra2; }
 
 #if LAUNCHER_IMPORTS
@@ -59,9 +62,9 @@ SDL_FColor rgb(uint32_t hex, float a = 1)
 {
     return {((hex >> 16) & 255) / 255.0f, ((hex >> 8) & 255) / 255.0f, (hex & 255) / 255.0f, a};
 }
-const SDL_FColor kInk = rgb(0x0b0d10), kSteel = rgb(0x2a3038), kSteelHi = rgb(0x3a424d), kEdge = rgb(0x5c6773),
-                 kFg = rgb(0xf2f2ee), kDim = rgb(0xa9adb3), kRed = rgb(0xd8322a), kOk = rgb(0x7ad48f),
-                 kWarn = rgb(0xf2c14e), kBad = rgb(0xff7a6b);
+const SDL_FColor kInk = rgb(0x090b0f), kSteel = rgb(0x232933), kSteelHi = rgb(0x343d4b), kEdge = rgb(0x5b6776),
+                 kFg = rgb(0xf4f4f0), kDim = rgb(0xa7afb8), kRed = rgb(0xe03a2e), kYr = rgb(0xd43568),
+                 kGold = rgb(0xe8b959), kOk = rgb(0x6ee08a), kWarn = rgb(0xf2c14e), kBad = rgb(0xff7a6b);
 
 constexpr float kPi = 3.14159265f;
 
@@ -71,6 +74,7 @@ struct GameStatus {
     bool available = false;
     Tone tone = dim;
     std::string text;
+    std::string diagnostic;  // Stable messages for log consumers, independent of the label.
 };
 
 struct Button {
@@ -137,6 +141,184 @@ public:
             }
         }
         if (const char *d = getenv("RA2_NATIVE_LAUNCHER_DUMP")) dump_prefix_ = d;
+        init_mac_defaults();
+    }
+
+    struct EnhOption {
+        const char *key;
+        const char *label;
+        std::vector<std::string> values;
+        std::vector<std::string> names;
+    };
+
+    static std::vector<EnhOption> const &enh_options()
+    {
+        static const std::vector<EnhOption> opts = {
+            {"resolution", "游戏分辨率", {"1280x800", "1680x1050", "1920x1200", "2560x1600"},
+             {"1280×800 高清", "1680×1050 锐利", "1920×1200 超清", "2560×1600 Retina"}},
+            {"enh_hdvehicles", "3D 载具超清渲染", {"off", "2", "3"}, {"关闭", "2x 高清", "3x 超清"}},
+            {"enh_uisize", "侧边栏界面缩放", {"1", "1.25", "1.5", "2"}, {"1x", "1.25x", "1.5x (推荐)", "2x"}},
+            {"enh_menufill", "菜单大屏填充", {"fit", "backdrop", "off"}, {"满屏+光晕", "居中模糊背景", "原始黑边"}},
+            {"enh_scaling", "画面缩放算法", {"sharp", "smooth", "nearest"}, {"锐利像素", "柔和抗锯齿", "邻近像素"}},
+            {"enh_zoomgestures", "触控板捏合缩放", {"on", "off"}, {"开启 (0.5x~3x)", "关闭"}},
+            {"enh_controls", "操作模式", {"modern", "classic"}, {"现代 (左选右攻)", "经典原版"}},
+            {"enh_queuefive", "Shift 批量造5个", {"on", "off"}, {"开启", "关闭"}},
+            {"enh_vsync", "垂直同步 VSync", {"on", "off"}, {"开启", "关闭"}},
+            {"fullscreen", "启动窗口模式", {"0", "1"}, {"高分窗口", "无边框全屏"}},
+        };
+        return opts;
+    }
+
+    void write_one_ini_resolution(std::string const &ini_path, std::string const &fallback_path, int w, int h) const
+    {
+        size_t slash = ini_path.find_last_of("/\\");
+        if (slash != std::string::npos) gamefiles::make_dirs(ini_path.substr(0, slash));
+        std::vector<std::string> lines;
+        FILE *f = fopen(ini_path.c_str(), "r");
+        if (!f && !fallback_path.empty()) f = fopen(fallback_path.c_str(), "r");
+        if (f) {
+            char chunk[1024];
+            std::string line;
+            while (fgets(chunk, sizeof chunk, f)) {
+                line += chunk;
+                if (!line.empty() && line.back() == '\n') {
+                    while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
+                    lines.push_back(line);
+                    line.clear();
+                }
+            }
+            if (!line.empty()) {
+                while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
+                lines.push_back(line);
+            }
+            fclose(f);
+        }
+        std::string sw = "ScreenWidth=" + std::to_string(w);
+        std::string sh = "ScreenHeight=" + std::to_string(h);
+        std::string hi = "AllowHiResModes=yes";
+        bool in_video = false, have_video = false, wrote_w = false, wrote_h = false, wrote_hi = false;
+        std::vector<std::string> out;
+        auto flush_video = [&]() {
+            if (!wrote_w) out.push_back(sw);
+            if (!wrote_h) out.push_back(sh);
+            if (!wrote_hi) out.push_back(hi);
+            wrote_w = wrote_h = wrote_hi = true;
+        };
+        for (std::string const &l : lines) {
+            if (!l.empty() && l[0] == '[') {
+                if (in_video) flush_video();
+                in_video = !strcasecmp(l.c_str(), "[Video]");
+                have_video = have_video || in_video;
+            } else if (in_video && !strncasecmp(l.c_str(), "ScreenWidth=", 12)) {
+                out.push_back(sw); wrote_w = true; continue;
+            } else if (in_video && !strncasecmp(l.c_str(), "ScreenHeight=", 13)) {
+                out.push_back(sh); wrote_h = true; continue;
+            } else if (in_video && !strncasecmp(l.c_str(), "AllowHiResModes=", 16)) {
+                out.push_back(hi); wrote_hi = true; continue;
+            }
+            out.push_back(l);
+        }
+        if (in_video) flush_video();
+        if (!have_video) { out.push_back("[Video]"); flush_video(); }
+        std::string tmp = ini_path + ".tmp";
+        if (FILE *o = fopen(tmp.c_str(), "w")) {
+            for (std::string const &l : out) fprintf(o, "%s\r\n", l.c_str());
+            fclose(o);
+            rename(tmp.c_str(), ini_path.c_str());
+        }
+    }
+
+    void apply_resolution_setting(std::string const &res)
+    {
+        int w = 0, h = 0;
+        if (sscanf(res.c_str(), "%dx%d", &w, &h) != 2 || w < 800 || h < 600) return;
+        std::string base = settings_path_;
+        size_t slash = base.find_last_of("/\\");
+        if (slash != std::string::npos) base.resize(slash);
+        if (base.empty()) return;
+        std::string ra2_fb = data_dir_.empty() ? "" : gamefiles::find_file(data_dir_, "RA2.INI");
+        std::string yr_fb = data_dir_.empty() ? "" : gamefiles::find_file(data_dir_, "RA2MD.INI");
+        write_one_ini_resolution(base + "/Game/RA2.INI", ra2_fb, w, h);
+        write_one_ini_resolution(base + "/Game/YR/RA2MD.INI", yr_fb, w, h);
+        fprintf(stderr, "launcher: resolution set to %dx%d\n", w, h);
+    }
+
+    void init_mac_defaults()
+    {
+#if defined(__APPLE__) && !LAUNCHER_IMPORTS
+        // Apply Mac-optimized HD preset defaults once on interactive first launch
+        // (left untouched when running scripted tests so test expectations stay intact).
+        if (!script_.empty()) return;
+        if (settings_.get("mac_preset_init") == "2") return;
+        apply_mac_preset(true);
+        settings_.set("mac_preset_init", "2");
+#endif
+    }
+
+    void apply_mac_preset(bool enhanced)
+    {
+        if (enhanced) {
+            settings_.set("resolution", "1920x1200");
+            apply_resolution_setting("1920x1200");
+            settings_.set("enh_controls", "modern");
+            settings_.set("enh_zoomgestures", "on");
+            settings_.set("enh_hdvehicles", "3");
+            settings_.set("enh_scaling", "sharp");
+            settings_.set("enh_menufill", "fit");
+            settings_.set("enh_uisize", "1.5");
+            settings_.set("enh_queuefive", "on");
+            settings_.set("enh_vsync", "on");
+        } else {
+            settings_.set("resolution", "1280x800");
+            apply_resolution_setting("1280x800");
+            settings_.set("enh_controls", "classic");
+            settings_.set("enh_zoomgestures", "off");
+            settings_.set("enh_hdvehicles", "off");
+            settings_.set("enh_scaling", "sharp");
+            settings_.set("enh_menufill", "off");
+            settings_.set("enh_uisize", "1");
+            settings_.set("enh_queuefive", "off");
+            settings_.set("enh_vsync", "off");
+        }
+    }
+
+    std::string enh_current_value(EnhOption const &opt) const
+    {
+        std::string v = settings_.get(opt.key);
+        for (auto const &cand : opt.values)
+            if (cand == v) return v;
+        if (!strcmp(opt.key, "resolution")) return "1920x1200";
+        if (!strcmp(opt.key, "enh_controls")) return "classic";
+        if (!strcmp(opt.key, "enh_zoomgestures")) return "off";
+        if (!strcmp(opt.key, "enh_hdvehicles")) return "off";
+        if (!strcmp(opt.key, "enh_scaling")) return "sharp";
+        if (!strcmp(opt.key, "enh_menufill")) return "off";
+        if (!strcmp(opt.key, "enh_uisize")) return "1";
+        if (!strcmp(opt.key, "enh_queuefive")) return "off";
+        if (!strcmp(opt.key, "enh_vsync")) return "off";
+        return opt.values[0];
+    }
+
+    std::string enh_current_name(EnhOption const &opt) const
+    {
+        std::string v = enh_current_value(opt);
+        for (size_t i = 0; i < opt.values.size(); ++i)
+            if (opt.values[i] == v) return opt.names[i];
+        return opt.names[0];
+    }
+
+    void cycle_enh_option(size_t idx)
+    {
+        auto const &opts = enh_options();
+        if (idx >= opts.size()) return;
+        EnhOption const &opt = opts[idx];
+        std::string cur = enh_current_value(opt);
+        size_t pos = 0;
+        for (size_t i = 0; i < opt.values.size(); ++i)
+            if (opt.values[i] == cur) pos = i;
+        std::string next = opt.values[(pos + 1) % opt.values.size()];
+        settings_.set(opt.key, next.c_str());
+        if (!strcmp(opt.key, "resolution")) apply_resolution_setting(next);
     }
 
     Choice run(SDL_Window *existing)
@@ -196,6 +378,7 @@ private:
     std::string folder_note_;
     Tone folder_tone_ = dim;
     bool always_ = false;
+    bool enh_open_ = false;
     bool folder_changed_ = false;
     std::string focus_, hover_, pressed_;
     std::vector<Button> buttons_;
@@ -236,11 +419,24 @@ private:
     {
         SDL_SetHint(SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "0");    // as the game's window (host.cpp)
         SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
-        if (window_) SDL_SetWindowTitle(window_, "RA2");
+        if (window_) SDL_SetWindowTitle(window_, "红色警戒 2 · 尤里的复仇");
 #if LAUNCHER_IMPORTS
-        else window_ = SDL_CreateWindow("RA2", 800, 600, SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+        else window_ = SDL_CreateWindow("红色警戒 2", 800, 600, SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY);
 #else
-        else window_ = SDL_CreateWindow("RA2", 800, 600, SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE);
+        else {
+            int init_w = 1240, init_h = 760;
+            SDL_Rect usable = {0, 0, 0, 0};
+            if (SDL_DisplayID disp = SDL_GetPrimaryDisplay(); disp && SDL_GetDisplayUsableBounds(disp, &usable) && usable.w > 0 && usable.h > 0) {
+                int max_w = usable.w - 32, max_h = usable.h - 48;
+                if (init_w > max_w || init_h > max_h) {
+                    float s = fminf((float)max_w / init_w, (float)max_h / init_h);
+                    init_w = (int)(init_w * s);
+                    init_h = (int)(init_h * s);
+                }
+            }
+            window_ = SDL_CreateWindow("红色警戒 2 · 尤里的复仇", init_w, init_h, SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE);
+            if (window_) SDL_SetWindowPosition(window_, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+        }
 #endif
         renderer_ = window_ ? SDL_CreateRenderer(window_, nullptr) : nullptr;
         if (!renderer_) {
@@ -262,7 +458,7 @@ private:
         load_backdrop();
         for (int g = 0; g < 2; ++g)
             fprintf(stderr, "launcher: %s: %s: %s\n", game_name(g), status_[g].available ? "available" : "unavailable",
-                    status_[g].text.c_str());
+                    (status_[g].diagnostic.empty() ? status_[g].text : status_[g].diagnostic).c_str());
     }
 
     GameStatus check_game(int game)
@@ -286,19 +482,21 @@ private:
 #else
         std::string const &dir = data_dir_;
         if (dir.empty()) {
-            s.tone = dim, s.text = "Choose your game folder first.";
+            s.tone = dim, s.text = "请先选择游戏资源目录";
             return s;
         }
         if (!gamefiles::is_dir(dir)) {
-            s.tone = warn, s.text = "The game folder is not available. Is its drive connected?";
+            s.tone = warn, s.text = "游戏目录不可用，请检查磁盘是否已挂载";
             return s;
         }
         std::string missing = gamefiles::missing_mix(dir, g);
         if (!missing.empty()) {
             bool base = gamefiles::missing_mix(dir, ra2build::Game::ra2).empty();
             s.tone = warn;
-            s.text = game == RA2_ENGINE_YR && base ? "Not in this folder. Missing: " + missing
-                                                   : "Not a Red Alert 2 folder. Missing: " + missing;
+            s.diagnostic = game == RA2_ENGINE_YR && base ? "Not in this folder. Missing: " + missing
+                                                         : "Not a Red Alert 2 folder. Missing: " + missing;
+            s.text = game == RA2_ENGINE_YR && base ? "当前目录未包含尤里的复仇，缺少：" + missing
+                                                   : "非红警 2 资源目录，缺少：" + missing;
             return s;
         }
         s.available = true;
@@ -306,20 +504,20 @@ private:
         long long size = 0;
         std::string saved = settings_.get(g == ra2build::Game::yr ? "yr_game_exe" : "game_exe");
         if (!saved.empty() && gamefiles::check_exe(saved, digest, size, g) == gamefiles::Exe::supported) {
-            s.tone = good, s.text = "Ready (" + std::string(ra2build::exe_name(g)) + " from " + saved + ")";
+            s.tone = good, s.text = "已就绪 (" + std::string(ra2build::exe_name(g)) + ")";
             return s;
         }
         std::string installed = gamefiles::find_file(dir, ra2build::exe_name(g));
         switch (gamefiles::check_exe(installed, digest, size, g)) {
         case gamefiles::Exe::supported:
-            s.tone = good, s.text = "Ready";
+            s.tone = good, s.text = "已就绪 · 点击启动";
             break;
         case gamefiles::Exe::missing:
-            s.tone = warn, s.text = "No " + std::string(ra2build::exe_name(g)) + " in this folder: the game will ask for one.";
+            s.tone = warn, s.text = "目录中缺少 " + std::string(ra2build::exe_name(g)) + "，启动时会提示指定";
             break;
         case gamefiles::Exe::other:
-            s.tone = warn, s.text = std::string(ra2build::exe_name(g)) + " is a build the port cannot read (" +
-                                    gamefiles::exe_reason() + "): the game will ask for a supported one.";
+            s.tone = warn, s.text = std::string(ra2build::exe_name(g)) + " 版本不匹配 (" +
+                                    gamefiles::exe_reason() + ")，启动时可重新指定";
             break;
         }
         return s;
@@ -406,8 +604,7 @@ private:
             chosen.pop_back();
         std::string missing = gamefiles::missing_mix(chosen, ra2build::Game::ra2);
         if (!missing.empty()) {
-            folder_note_ = chosen + " is not a Red Alert 2 folder: missing " + missing +
-                           ". Choose the folder with ra2.mix and game.exe.";
+            folder_note_ = "所选目录不是有效的红警 2 目录（缺少 " + missing + "）。请选择包含 ra2.mix 与 game.exe 的文件夹。";
             folder_tone_ = bad;
             fprintf(stderr, "launcher: folder refused: missing %s\n", missing.c_str());
             return;
@@ -465,6 +662,14 @@ private:
             check();
         } else if (id == "always") {
             always_ = !always_;
+        } else if (id == "mac_enh") {
+            enh_open_ = !enh_open_;
+        } else if (id == "enh_preset_mac") {
+            apply_mac_preset(true);
+        } else if (id == "enh_preset_orig") {
+            apply_mac_preset(false);
+        } else if (!id.compare(0, 8, "enh_row_")) {
+            cycle_enh_option((size_t)atoi(id.c_str() + 8));
         } else if (id == "settings") {
             open_settings_folder();
         } else if (id == "quit") {
@@ -556,6 +761,15 @@ private:
             break;
         }
         case SDL_EVENT_KEY_DOWN:
+            if (e.key.mod & SDL_KMOD_GUI) {
+                if (e.key.key == SDLK_Q || e.key.key == SDLK_W) {
+                    press("quit");
+                } else if (e.key.key == SDLK_F || e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) {
+                    bool full = (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0;
+                    SDL_SetWindowFullscreen(window_, !full);
+                }
+                break;
+            }
             if (e.key.key == SDLK_TAB || e.key.key == SDLK_LEFT || e.key.key == SDLK_RIGHT || e.key.key == SDLK_UP ||
                 e.key.key == SDLK_DOWN)
                 keyboard_ = true;
@@ -565,7 +779,10 @@ private:
             case SDLK_LEFT: case SDLK_UP: move_focus(-1); break;
             case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: if (!focus_.empty()) press(focus_); break;
 #if !LAUNCHER_IMPORTS
-            case SDLK_ESCAPE: press("quit"); break;
+            case SDLK_ESCAPE:
+                if (enh_open_) enh_open_ = false;
+                else press("quit");
+                break;
 #endif
             default: break;
             }
@@ -693,39 +910,78 @@ private:
     {
         text_->draw(f, size, x, y + text_->ascent(f, size), s, c, tracking);
     }
+    static size_t utf8_char_len(unsigned char c)
+    {
+        if (c < 0x80) return 1;
+        if (c >= 0xF0) return 4;
+        if (c >= 0xE0) return 3;
+        if (c >= 0xC0) return 2;
+        return 1;
+    }
+
+    // UTF-8 + CJK-aware line wrapping: wraps cleanly on spaces for Latin words and per-glyph for CJK text.
     std::vector<std::string> wrap(Font f, float size, std::string const &s, float width)
     {
         std::vector<std::string> lines;
         std::string line;
-        size_t at = 0;
-        while (at <= s.size()) {
-            size_t space = s.find(' ', at);
-            std::string word = s.substr(at, space == std::string::npos ? std::string::npos : space - at);
-            std::string tried = line.empty() ? word : line + " " + word;
+        size_t i = 0;
+        while (i < s.size()) {
+            if (s[i] == '\n') {
+                lines.push_back(line);
+                line.clear();
+                ++i;
+                continue;
+            }
+            unsigned char c = (unsigned char)s[i];
+            std::string token;
+            if (c < 0x80) {
+                if (c == ' ') {
+                    if (!line.empty()) token = " ";
+                    ++i;
+                } else {
+                    size_t start = i;
+                    while (i < s.size() && (unsigned char)s[i] < 0x80 && s[i] != ' ' && s[i] != '\n') ++i;
+                    token = s.substr(start, i - start);
+                }
+            } else {
+                size_t len = utf8_char_len(c);
+                if (i + len > s.size()) len = s.size() - i;
+                token = s.substr(i, len);
+                i += len;
+            }
+            if (token.empty()) continue;
+            std::string tried = line + token;
             if (!line.empty() && text_->width(f, size, tried) > width) {
                 lines.push_back(line);
-                line = word;
+                line = (token == " ") ? std::string() : token;
             } else {
                 line = tried;
             }
-            if (space == std::string::npos) break;
-            at = space + 1;
         }
         if (!line.empty()) lines.push_back(line);
+        if (lines.empty()) lines.push_back("");
         return lines;
     }
-    // A long path with its middle left out.
+
+    // UTF-8-safe middle ellipsis for long paths (handles Chinese directory names cleanly).
     std::string fit(Font f, float size, std::string const &s, float width)
     {
         if (text_->width(f, size, s) <= width) return s;
-        size_t keep = s.size();
+        std::vector<size_t> pos;
+        for (size_t i = 0; i < s.size();) {
+            pos.push_back(i);
+            i += utf8_char_len((unsigned char)s[i]);
+        }
+        pos.push_back(s.size());
+        size_t n = pos.size() - 1;
+        size_t keep = n;
         while (keep > 4) {
             --keep;
             size_t tail = keep * 2 / 3, head = keep - tail;
-            std::string t = s.substr(0, head) + "\xE2\x80\xA6" + s.substr(s.size() - tail);
+            std::string t = s.substr(0, pos[head]) + "\xE2\x80\xA6" + s.substr(pos[n - tail]);
             if (text_->width(f, size, t) <= width) return t;
         }
-        return s.substr(0, 1) + "\xE2\x80\xA6";
+        return s.substr(0, pos[1]) + "\xE2\x80\xA6";
     }
     SDL_FColor tone_color(Tone t) const { return t == good ? kOk : t == warn ? kWarn : t == bad ? kBad : kDim; }
 
@@ -736,40 +992,83 @@ private:
         stroke({{f.x, f.y}, {f.x + f.w, f.y}, {f.x + f.w, f.y + f.h}, {f.x, f.y + f.h}}, true, 2 * density_, rgb(0xf2f2ee, 0.85f));
     }
 
-    // A game button: name, then its status; returns its height.
+    // A filled disc (for status indicator dots).
+    void disc(float cx, float cy, float r, SDL_FColor c)
+    {
+        const int seg = 16;
+        std::vector<SDL_FPoint> pts;
+        pts.reserve(seg);
+        for (int i = 0; i < seg; ++i)
+            pts.push_back({cx + cosf(2 * kPi * i / seg) * r, cy + sinf(2 * kPi * i / seg) * r});
+        polygon(pts, c, c, cy - r, cy + r);
+    }
+
+    // A game button: name, faction accent glow, specular bevel, status dot and tag; returns its height.
     float game_button(int game, float x, float y, float w, bool selected, bool last_played)
     {
         float em = em_;
         std::string id = game == RA2_ENGINE_YR ? "yr" : "ra2";
         GameStatus const &st = status_[game];
-        float pl = 1.1f * em, pr = 1.0f * em, pt = 0.7f * em, pb = 0.65f * em;
-        float name_size = 1.2f * em, status_size = 0.8f * em, status_line = status_size * 1.3f;
-        std::string status = st.text + (last_played && st.available && st.tone == good ? " \xC2\xB7 last played" : "");
-        std::vector<std::string> lines = wrap(Font::ui, status_size, status, w - pl - pr);
-        float h = pt + name_size * 1.25f + 0.15f * em + status_line * lines.size() + pb;
+        SDL_FColor accent = game == RA2_ENGINE_YR ? kYr : kRed;
+        float pl = 1.25f * em, pr = 1.05f * em, pt = 0.8f * em, pb = 0.72f * em;
+        float name_size = 1.28f * em, status_size = 0.8f * em, status_line = status_size * 1.32f;
+        std::string status = st.text;
+        std::vector<std::string> lines = wrap(Font::ui, status_size, status, w - pl - pr - 0.9f * em);
+        float h = pt + name_size * 1.26f + 0.22f * em + status_line * lines.size() + pb;
         SDL_FRect r = {x, y, w, h};
         buttons_.push_back({id, r, st.available});
         bool hot = st.available && (hover_ == id || pressed_ == id);
-        float bright = hot ? 1.15f : 1.0f, alpha = st.available ? 1.0f : 0.5f;
-        float cut = 0.9f * em;
-        if (selected && st.available)       // the glow: 1.2em of red, fading
-            for (int i = 8; i >= 1; --i) {
-                float g = 1.2f * em * i / 8;
-                float a = 0.45f * (1 - (float)i / 9) * (1 - (float)i / 9) * 0.55f;
-                stroke(clipped(r, cut, g), true, 1.2f * em / 8 + 1, rgb(0xd8322a, a));
+        float bright = hot ? 1.16f : selected ? 1.05f : 1.0f, alpha = st.available ? 1.0f : 0.48f;
+        float cut = 0.95f * em;
+        if ((selected || hot) && st.available) {     // luminous layered tactical glow
+            float strength = selected ? 1.0f : 0.55f;
+            for (int i = 9; i >= 1; --i) {
+                float g = 1.35f * em * i / 9;
+                float a = 0.42f * strength * (1 - (float)i / 10) * (1 - (float)i / 10) * 0.62f;
+                stroke(clipped(r, cut, g), true, 1.35f * em / 9 + 1, {accent.r, accent.g, accent.b, a});
             }
-        polygon(clipped(r, cut), scaled(kSteelHi, bright, alpha), scaled(kSteel, bright, alpha), r.y, r.y + r.h);
-        if (selected && st.available)       // the inset bar
-            polygon({{r.x, r.y}, {r.x + 0.3f * em, r.y}, {r.x + 0.3f * em, r.y + r.h - cut + 0.3f * em}, {r.x, r.y + r.h - cut}},
-                    kRed, kRed, r.y, r.y + r.h);
-        stroke(clipped(r, cut, -0.05f * em), true, 0.1f * em, scaled(selected && st.available ? kRed : kEdge, bright, alpha));
+        }
+        SDL_FColor top_col = selected && st.available ? rgb(game == RA2_ENGINE_YR ? 0x3b2835 : 0x3a2a2d) : kSteelHi;
+        SDL_FColor bot_col = selected && st.available ? rgb(game == RA2_ENGINE_YR ? 0x201822 : 0x201a1e) : kSteel;
+        polygon(clipped(r, cut), scaled(top_col, bright, alpha), scaled(bot_col, bright, alpha), r.y, r.y + r.h);
+        // Subtle brushed-metal top specular sheen inside the chamfered card
+        polygon({{r.x + 0.35f * em, r.y + density_}, {r.x + r.w - cut, r.y + density_},
+                 {r.x + r.w - cut + 0.25f * em, r.y + 0.35f * em}, {r.x + 0.35f * em, r.y + 0.35f * em}},
+                rgb(0xffffff, 0.08f * alpha), rgb(0xffffff, 0.0f), r.y, r.y + 0.35f * em);
+        if (selected && st.available)       // luminous left vertical accent bar
+            polygon({{r.x, r.y}, {r.x + 0.34f * em, r.y}, {r.x + 0.34f * em, r.y + r.h - cut + 0.34f * em}, {r.x, r.y + r.h - cut}},
+                    accent, scaled(accent, 0.72f, 1.0f), r.y, r.y + r.h);
+        stroke(clipped(r, cut, -0.04f * em), true, (selected ? 0.11f : 0.08f) * em,
+               scaled(selected && st.available ? accent : hot ? kFg : kEdge, bright, alpha));
+
         float ty = y + pt;
-        text(Font::display, name_size, x + pl, ty, upper(game_name(game)), scaled(kFg, bright, alpha), 0.1f);
-        ty += name_size * 1.25f + 0.15f * em;
+        text(Font::display_bold, name_size, x + pl, ty, game_label(game), scaled(kFg, bright, alpha), 0.04f);
+        float sub_size = 0.63f * em;
+        float sub_w = text_->width(Font::display, sub_size, game_sub_en(game), 0.12f);
+        text(Font::display, sub_size, x + w - pr - sub_w, ty + 0.36f * em, game_sub_en(game), scaled(kDim, bright, alpha * 0.85f), 0.12f);
+        ty += name_size * 1.26f + 0.22f * em;
+
         SDL_FColor sc = scaled(tone_color(st.tone), 1, alpha);
+        if (st.tone == good && st.available) {
+            float dr = 0.24f * em;
+            disc(x + pl + dr, ty + status_size * 0.62f, dr * 1.9f, {kOk.r, kOk.g, kOk.b, 0.22f});
+            disc(x + pl + dr, ty + status_size * 0.62f, dr, kOk);
+        }
+        float sx = (st.tone == good && st.available) ? x + pl + 0.82f * em : x + pl;
         for (std::string const &l : lines) {
-            text(Font::ui, status_size, x + pl, ty, l, sc);
+            text(Font::ui, status_size, sx, ty, l, sc);
             ty += status_line;
+        }
+        if (last_played && st.available && st.tone == good) {
+            std::string badge = "上次游玩";
+            float bs = 0.66f * em;
+            float bw = text_->width(Font::ui, bs, badge) + 0.85f * em;
+            float bh = bs * 1.55f;
+            SDL_FRect br = {x + w - pr - bw, y + h - pb - bh + 0.12f * em, bw, bh};
+            fill(br, {accent.r, accent.g, accent.b, 0.24f});
+            stroke({{br.x, br.y}, {br.x + br.w, br.y}, {br.x + br.w, br.y + br.h}, {br.x, br.y + br.h}},
+                   true, density_, {accent.r, accent.g, accent.b, 0.72f});
+            text(Font::ui, bs, br.x + 0.42f * em, br.y + 0.22f * em, badge, kFg);
         }
         if (keyboard_ && focus_ == id) focus_ring(r);
         return h;
@@ -781,37 +1080,74 @@ private:
     {
         float size = 0.78f * em_;
         std::string shown = upper(label);
-        float tw = text_->width(Font::display, size, shown, 0.12f);
-        float w = tw + 2 * 0.8f * size, h = size * 1.25f + 2 * 0.5f * size;
+        float tw = text_->width(Font::display, size, shown, 0.1f);
+        float w = tw + 2 * 0.82f * size, h = size * 1.25f + 2 * 0.52f * size;
         if (measure_only) return w;
         SDL_FRect r = {x, y, w, h};
         buttons_.push_back({id, r, enabled});
         bool hot = enabled && (hover_ == id || pressed_ == id);
-        float alpha = enabled ? 1.0f : 0.5f;
-        fill(r, primary ? scaled(kRed, hot ? 1.12f : 1, alpha) : rgb(0x3a424d, 0.6f * alpha * (hot ? 1.3f : 1)));
+        float alpha = enabled ? 1.0f : 0.48f;
+        SDL_FColor top = primary ? scaled(kRed, hot ? 1.15f : 1.02f, alpha) : rgb(hot ? 0x444f5e : 0x2f3744, 0.82f * alpha);
+        SDL_FColor bot = primary ? scaled(kRed, hot ? 0.92f : 0.78f, alpha) : rgb(hot ? 0x313946 : 0x202630, 0.88f * alpha);
+        polygon({{r.x, r.y}, {r.x + r.w, r.y}, {r.x + r.w, r.y + r.h}, {r.x, r.y + r.h}}, top, bot, r.y, r.y + r.h);
         SDL_FColor border = primary ? kRed : hot ? kFg : kEdge;
-        float b = 0.1f * size;
+        float b = fmaxf(density_, 0.09f * size);
         stroke({{r.x + b / 2, r.y + b / 2}, {r.x + r.w - b / 2, r.y + b / 2}, {r.x + r.w - b / 2, r.y + r.h - b / 2},
                 {r.x + b / 2, r.y + r.h - b / 2}}, true, b, scaled(border, 1, alpha));
-        text(Font::display, size, x + 0.8f * size, y + 0.5f * size + size * 0.1f, shown, scaled(kFg, 1, alpha), 0.12f);
+        text(Font::display, size, x + 0.82f * size, y + 0.52f * size + size * 0.08f, shown, scaled(kFg, 1, alpha), 0.1f);
         if (keyboard_ && focus_ == id) focus_ring(r);
         return w;
     }
-    float small_button_height() const { return 0.78f * em_ * 1.25f + 0.78f * em_; }
+    float small_button_height() const { return 0.78f * em_ * 1.25f + 2 * 0.52f * 0.78f * em_; }
 
-    // The backdrop: the game's, scaled to cover; else the mockup's gradient, grid and range rings.
-    void paint_backdrop(float w, float h, bool first_run)
+    // The backdrop: the game's real MNSCRNL.SHP enhanced with crisp Retina tactical HUD rings & vignette.
+    void paint_backdrop(float w, float h, bool first_run, float panel_x)
     {
+        float left_w = panel_x > 0 ? panel_x : w * 0.62f;
+        float cx = left_w * 0.50f, cy = h * 0.47f;
         if (backdrop_) {
             float tw = 0, th = 0;
             SDL_GetTextureSize(backdrop_, &tw, &th);
             float s = fmaxf(w / tw, h / th);
             SDL_FRect dst = {(w - tw * s) / 2, (h - th * s) / 2, tw * s, th * s};
             SDL_RenderTexture(renderer_, backdrop_, nullptr, &dst);
+            // Cinematic edge vignette & subtle crimson tactical HUD overlay (preserves the real RA2 map art underneath)
+            polygon({{0, 0}, {left_w, 0}, {left_w, h * 0.24f}, {0, h * 0.24f}}, rgb(0x06080c, 0.78f), rgb(0x06080c, 0.0f), 0, h * 0.24f);
+            polygon({{0, h * 0.68f}, {left_w, h * 0.68f}, {left_w, h}, {0, h}}, rgb(0x06080c, 0.0f), rgb(0x06080c, 0.86f), h * 0.68f, h);
+            polygon({{left_w - 4.5f * em_, 0}, {left_w, 0}, {left_w, h}, {left_w - 4.5f * em_, h}},
+                    rgb(0x06080c, 0.0f), rgb(0x06080c, 0.0f), 0, h);
+            // Soft shadow cast by the right command panel onto the radar map
+            for (int i = 0; i < 6; ++i) {
+                float sw = (6 - i) * 0.45f * em_;
+                fill({left_w - sw, 0, sw, h}, rgb(0x040508, 0.14f));
+            }
+            // Subtle crisp HiDPI tactical grid & concentric radar range rings
+            float step = fmaxf(28 * density_, left_w / 18.0f);
+            SDL_FColor grid = rgb(0xc8d2de, 0.038f);
+            for (float gx = step; gx < left_w; gx += step) fill({gx, 0, density_, h}, grid);
+            for (float gy = step; gy < h; gy += step) fill({0, gy, left_w, density_}, grid);
+            float max_r = fminf(left_w * 0.42f, h * 0.36f);
+            for (int ri = 0; ri < 3; ++ri) {
+                float rr = max_r * (0.42f + 0.29f * ri);
+                std::vector<SDL_FPoint> circle;
+                circle.reserve(128);
+                for (int i = 0; i < 128; ++i)
+                    circle.push_back({cx + cosf(2 * kPi * i / 128) * rr, cy + sinf(2 * kPi * i / 128) * rr});
+                stroke(circle, true, density_, rgb(0xe03a2e, ri == 1 ? 0.26f : 0.15f));
+            }
+            stroke({{cx - max_r * 1.12f, cy}, {cx + max_r * 1.12f, cy}}, false, density_, rgb(0xe03a2e, 0.18f));
+            stroke({{cx, cy - max_r * 1.12f}, {cx, cy + max_r * 1.12f}}, false, density_, rgb(0xe03a2e, 0.18f));
+            // Small precision ticks along the outer radar ring
+            for (int i = 0; i < 24; ++i) {
+                float a = 2 * kPi * i / 24;
+                float r0 = max_r * (i % 6 == 0 ? 0.92f : 0.96f), r1 = max_r * 1.03f;
+                stroke({{cx + cosf(a) * r0, cy + sinf(a) * r0}, {cx + cosf(a) * r1, cy + sinf(a) * r1}},
+                       false, (i % 6 == 0 ? 1.5f : 1.0f) * density_, rgb(0xf2c14e, i % 6 == 0 ? 0.38f : 0.18f));
+            }
             return;
         }
         fill({0, 0, w, h}, rgb(0x090a0c));
-        float cx = w * 0.32f, cy = h * 0.55f, radius = w * 0.7f;
+        float radius = w * 0.7f;
         SDL_FColor stops[3] = {first_run ? rgb(0x1a1e24) : rgb(0x3a1d1b), rgb(0x15181d), rgb(0x090a0c)};
         float at[3] = {0, 0.55f * radius, radius};
         const int n = 72;
@@ -867,119 +1203,216 @@ private:
         buttons_.clear();
         bool first_run = LAUNCHER_IMPORTS ? !gamefiles::is_dir(game_files_dir()) : data_dir_.empty();
 
+        // The panel geometry first so backdrop HUD centers cleanly in the left showcase area.
+        bool phone = LAUNCHER_IMPORTS;
+        float pw = (phone ? 25 : 25.5f) * em;
+        if (pw > aw * 0.58f) pw = aw * 0.58f;
+        float px0 = ax + aw - pw;
+
         SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
         fill({0, 0, W, H}, kInk);
-        paint_backdrop(W, H, first_run);
+        paint_backdrop(W, H, first_run, px0);
 
-        // The panel.
-        bool phone = LAUNCHER_IMPORTS;
-        float pw = (phone ? 25 : 24) * em;
-        if (pw > aw * 0.62f) pw = aw * 0.62f;
-        float px0 = ax + aw - pw;
         SDL_FRect panel = {px0, 0, W - px0, H};
-        polygon({{panel.x, 0}, {W, 0}, {W, H}, {panel.x, H}}, rgb(0x14171c, 0.92f), rgb(0x0c0e11, 0.96f), 0, H);
-        fill({panel.x - 0.15f * em, 0, 0.15f * em, H}, kEdge);
-        fill({panel.x - 0.15f * em, 0, 0.15f * em, 4 * em}, kRed);
-        float pad_t = (phone ? 1.2f : 2.0f) * em + ay, pad_l = (phone ? 1.6f : 1.8f) * em, pad_r = (phone ? 1.6f : 1.8f) * em;
-        float pad_b = (phone ? 1.0f : 1.6f) * em;
+        polygon({{panel.x, 0}, {W, 0}, {W, H}, {panel.x, H}}, rgb(0x161b23, 0.94f), rgb(0x0a0d12, 0.97f), 0, H);
+        // Subtle metallic bevel edge + crimson-to-gold vertical tactical highlight bar
+        fill({panel.x - 0.14f * em, 0, 0.14f * em, H}, rgb(0x4c5868, 0.85f));
+        polygon({{panel.x - 0.18f * em, 0}, {panel.x + 0.04f * em, 0}, {panel.x + 0.04f * em, 5.5f * em}, {panel.x - 0.18f * em, 5.5f * em}},
+                kRed, kGold, 0, 5.5f * em);
+        float pad_t = (phone ? 1.2f : 1.85f) * em + ay, pad_l = (phone ? 1.6f : 1.9f) * em, pad_r = (phone ? 1.6f : 1.9f) * em;
+        float pad_b = (phone ? 1.0f : 1.5f) * em;
         float x = panel.x + pad_l, cw = ax + aw - pad_r - x;
-        float gap = (phone ? 0.6f : 0.9f) * em;
+        float gap = (phone ? 0.6f : 0.85f) * em;
         float y = pad_t;
         (void)right_inset;
 
-        text(Font::display_bold, 2.1f * em, x, y, "RA2", kFg, 0.12f);
-        y += 2.1f * em + gap - 0.3f * em;
-        text(Font::display, 0.82f * em, x, y, "SELECT OPERATION", kDim, 0.22f);
-        y += 0.82f * em * 1.25f + gap + 0.4f * em;
-
-        // The game the player would start: the focused game button, else the game played last.
-        int selected = focus_ == "yr" ? RA2_ENGINE_YR : focus_ == "ra2" ? RA2_ENGINE_RA2
-                       : status_[preferred_].available ? preferred_ : status_[1 - preferred_].available ? 1 - preferred_ : -1;
-        for (int g = 0; g < 2; ++g) {
-            y += game_button(g, x, y, cw, g == selected, g == preferred_);
-            y += 0.6f * em;
-        }
-        y += gap - 0.6f * em;
+        text(Font::display_bold, 2.05f * em, x, y, "红色警戒 2", kFg, 0.04f);
+        y += 2.05f * em + 0.25f * em;
+        polygon({{x, y}, {x + 5.2f * em, y}, {x + 4.8f * em, y + 0.14f * em}, {x, y + 0.14f * em}}, kRed, kGold, y, y + 0.14f * em);
+        y += 0.42f * em;
+        text(Font::display, 0.76f * em, x, y, "MACOS 原生指挥中心 · HD RETINA", kDim, 0.09f);
+        y += 0.76f * em * 1.25f + gap + 0.25f * em;
 
         float sbh = small_button_height();
-        if (first_run) {
-            std::string note = LAUNCHER_IMPORTS ? "Import the game folder you copied to Files."
-                                                : "Choose the folder of your installed Red Alert 2.";
-            float size = 0.85f * em;
-            std::vector<std::string> lines = wrap(Font::ui, size, note, cw - 0.9f * size);
-            float nh = lines.size() * size * 1.35f;
-            fill({x, y, 0.2f * size, nh}, kRed);
-            for (size_t i = 0; i < lines.size(); ++i) text(Font::ui, size, x + 0.9f * size, y + i * size * 1.35f, lines[i], kDim);
-            y += nh + gap;
-        } else {
-            float size = 0.8f * em, line = size * 1.3f;
-#if LAUNCHER_IMPORTS
-            text(Font::ui, size, x, y, "Game files", kDim);
-            text(Font::mono, size, x, y + line + 0.3f * size, "Imported into the app", kFg);
-#else
-            text(Font::ui, size, x, y, "Game folder", kDim);
-            text(Font::mono, size, x, y + line + 0.3f * size, fit(Font::mono, size, data_dir_, cw), kFg);
-#endif
-            y += 2 * line + 0.3f * size + gap;
-        }
-        if (!folder_note_.empty()) {
-            float size = 0.8f * em;
-            std::vector<std::string> lines = wrap(Font::ui, size, folder_note_, cw);
-            if (lines.size() > 4) lines.resize(4);
-            for (size_t i = 0; i < lines.size(); ++i) text(Font::ui, size, x, y + i * size * 1.3f, lines[i], tone_color(folder_tone_));
-            y += lines.size() * size * 1.3f + gap;
-        }
-#if LAUNCHER_IMPORTS
-        small_button("import", x, y, "Import Game Files\xE2\x80\xA6", !picking_, first_run);
-#else
-        float bx = x;
-        bx += small_button("change", bx, y, first_run ? "Choose Folder\xE2\x80\xA6" : "Change\xE2\x80\xA6", !picking_, first_run) + 0.5f * em;
-        if (!first_run) small_button("recheck", bx, y, "Check Again", !picking_);
-#endif
-        y += sbh + gap;
 
-        if (!first_run) {
-            // "Start directly next time": the box and its label are one button.
-            float size = 0.82f * em, box = size;
-            std::string label = "Start directly next time";
-            std::string hint = LAUNCHER_IMPORTS ? "Shown again after Exit Game in the main menu."
-                                                : "Shown again with --launcher, or launcher=1 in the settings.";
-            std::vector<std::string> hints = wrap(Font::ui, 0.72f * em, hint, cw - box - 0.6f * size);
-            float rh = size * 1.3f + hints.size() * 0.72f * em * 1.3f;
-            SDL_FRect row = {x, y, cw, rh};
-            buttons_.push_back({"always", row, true});
-            bool hot = hover_ == "always";
-            SDL_FRect b = {x, y + 0.15f * size, box, box};
-            fill(b, always_ ? kRed : rgb(0x3a424d, hot ? 0.9f : 0.6f));
-            stroke({{b.x, b.y}, {b.x + b.w, b.y}, {b.x + b.w, b.y + b.h}, {b.x, b.y + b.h}}, true, 0.08f * size,
-                   always_ ? kRed : hot ? kFg : kEdge);
-            if (always_)
-                stroke({{b.x + 0.22f * box, b.y + 0.52f * box}, {b.x + 0.42f * box, b.y + 0.72f * box}, {b.x + 0.8f * box, b.y + 0.28f * box}},
-                       false, 0.13f * box, kFg);
-            text(Font::ui, size, x + box + 0.6f * size, y, label, hot ? kFg : kDim);
-            for (size_t i = 0; i < hints.size(); ++i)
-                text(Font::ui, 0.72f * em, x + box + 0.6f * size, y + size * 1.3f + i * 0.72f * em * 1.3f, hints[i], rgb(0xa9adb3, 0.75f));
-            if (keyboard_ && focus_ == "always") focus_ring(row);
-            y += rh + gap;
+        if (enh_open_) {
+            // Built-in Chinese macOS Resolution & Enhancements panel (persists directly into settings & INIs!)
+            text(Font::display_bold, 0.98f * em, x, y, "高清分辨率与界面增强", kFg, 0.03f);
+            float bw = small_button("mac_enh", 0, 0, "返回主面板", true, false, true);
+            small_button("mac_enh", x + cw - bw, y - 0.15f * em, "返回主面板", true);
+            y += sbh + 0.4f * em;
+
+            float pbx = x;
+            pbx += small_button("enh_preset_mac", pbx, y, "Mac 推荐超清", true, true) + 0.45f * em;
+            small_button("enh_preset_orig", pbx, y, "原版经典", true, false);
+            y += sbh + 0.48f * em;
+
+            auto const &opts = enh_options();
+            float row_h = 1.48f * em;
+            float row_size = 0.75f * em;
+            for (size_t i = 0; i < opts.size(); ++i) {
+                std::string rid = "enh_row_" + std::to_string(i);
+                SDL_FRect rr = {x, y, cw, row_h};
+                buttons_.push_back({rid, rr, true});
+                bool hot = hover_ == rid || pressed_ == rid;
+                bool is_res = !strcmp(opts[i].key, "resolution");
+                fill(rr, hot ? rgb(0x3a4554, 0.82f) : is_res ? rgb(0x2b2229, 0.78f) : rgb(0x1f252f, 0.68f));
+                if (is_res) fill({rr.x, rr.y, 0.2f * em, rr.h}, kGold);
+                stroke({{rr.x, rr.y}, {rr.x + rr.w, rr.y}, {rr.x + rr.w, rr.y + rr.h}, {rr.x, rr.y + rr.h}}, true,
+                       density_, hot ? kRed : is_res ? rgb(0xe8b959, 0.65f) : rgb(0x465262, 0.65f));
+                text(Font::ui, row_size, x + 0.55f * em, y + 0.34f * em, opts[i].label, is_res ? kFg : kDim);
+                std::string val = enh_current_name(opts[i]);
+                float vw = text_->width(Font::display, row_size, val, 0.02f);
+                text(Font::display, row_size, x + cw - 0.55f * em - vw, y + 0.34f * em, val, hot ? kOk : is_res ? kGold : kFg, 0.02f);
+                if (keyboard_ && focus_ == rid) focus_ring(rr);
+                y += row_h + 0.2f * em;
+            }
+        } else {
+            // The game the player would start: the focused game button, else the game played last.
+            int selected = focus_ == "yr" ? RA2_ENGINE_YR : focus_ == "ra2" ? RA2_ENGINE_RA2
+                           : status_[preferred_].available ? preferred_ : status_[1 - preferred_].available ? 1 - preferred_ : -1;
+            for (int g = 0; g < 2; ++g) {
+                y += game_button(g, x, y, cw, g == selected, g == preferred_);
+                y += 0.55f * em;
+            }
+            y += gap - 0.5f * em;
+
+            if (first_run) {
+                std::string note = LAUNCHER_IMPORTS ? "请导入您拷贝到“文件”中的红警 2 游戏目录。"
+                                                    : "请选择本机《红警 2 / 尤里的复仇》游戏文件夹（含 ra2.mix 与 game.exe）。";
+                float size = 0.82f * em;
+                std::vector<std::string> lines = wrap(Font::ui, size, note, cw - 0.9f * size);
+                float nh = lines.size() * size * 1.38f;
+                fill({x, y, 0.2f * size, nh}, kRed);
+                for (size_t i = 0; i < lines.size(); ++i) text(Font::ui, size, x + 0.9f * size, y + i * size * 1.38f, lines[i], kDim);
+                y += nh + gap;
+            } else {
+                float size = 0.78f * em, line = size * 1.35f;
+#if LAUNCHER_IMPORTS
+                text(Font::ui, size, x, y, "游戏资源", kDim);
+                text(Font::mono, size, x, y + line + 0.25f * size, "已导入应用目录", kFg);
+#else
+                text(Font::ui, size, x, y, "游戏资源目录", kDim);
+                text(Font::mono, size, x, y + line + 0.25f * size, fit(Font::mono, size, data_dir_, cw), kFg);
+#endif
+                y += 2 * line + 0.25f * size + gap * 0.85f;
+            }
+            if (!folder_note_.empty()) {
+                float size = 0.78f * em;
+                std::vector<std::string> lines = wrap(Font::ui, size, folder_note_, cw);
+                if (lines.size() > 4) lines.resize(4);
+                for (size_t i = 0; i < lines.size(); ++i) text(Font::ui, size, x, y + i * size * 1.35f, lines[i], tone_color(folder_tone_));
+                y += lines.size() * size * 1.35f + gap * 0.8f;
+            }
+#if LAUNCHER_IMPORTS
+            small_button("import", x, y, "导入游戏文件…", !picking_, first_run);
+#else
+            float bx = x;
+            bx += small_button("change", bx, y, first_run ? "选择游戏目录…" : "更换目录…", !picking_, first_run) + 0.45f * em;
+            if (!first_run) bx += small_button("recheck", bx, y, "重新检测", !picking_) + 0.45f * em;
+            small_button("mac_enh", bx, y, first_run ? "Mac 增强设置" : "增强设置", !picking_);
+#endif
+            y += sbh + gap * 0.85f;
+
+            if (!first_run) {
+                // "Start directly next time": the box and its label are one button.
+                float size = 0.8f * em, box = size;
+                std::string label = "下次直接进入游戏（跳过启动器）";
+                std::string hint = LAUNCHER_IMPORTS ? "在主菜单退出游戏后可重新回到此界面。"
+                                                    : "使用 --launcher 参数或改配置 launcher=1 可重新显示。";
+                std::vector<std::string> hints = wrap(Font::ui, 0.7f * em, hint, cw - box - 0.6f * size);
+                float rh = size * 1.35f + hints.size() * 0.7f * em * 1.35f;
+                SDL_FRect row = {x, y, cw, rh};
+                buttons_.push_back({"always", row, true});
+                bool hot = hover_ == "always";
+                SDL_FRect b = {x, y + 0.15f * size, box, box};
+                fill(b, always_ ? kRed : rgb(0x3a424d, hot ? 0.9f : 0.6f));
+                stroke({{b.x, b.y}, {b.x + b.w, b.y}, {b.x + b.w, b.y + b.h}, {b.x, b.y + b.h}}, true, 0.08f * size,
+                       always_ ? kRed : hot ? kFg : kEdge);
+                if (always_)
+                    stroke({{b.x + 0.22f * box, b.y + 0.52f * box}, {b.x + 0.42f * box, b.y + 0.72f * box}, {b.x + 0.8f * box, b.y + 0.28f * box}},
+                           false, 0.13f * box, kFg);
+                text(Font::ui, size, x + box + 0.6f * size, y, label, hot ? kFg : kDim);
+                for (size_t i = 0; i < hints.size(); ++i)
+                    text(Font::ui, 0.7f * em, x + box + 0.6f * size, y + size * 1.35f + i * 0.7f * em * 1.35f, hints[i], rgb(0xa9adb3, 0.75f));
+                if (keyboard_ && focus_ == "always") focus_ring(row);
+                y += rh + gap;
+            }
         }
 
 #if !LAUNCHER_IMPORTS
         // The foot, at the bottom: Settings Folder and Quit.
         float fy = H - pad_b - sbh - (H - (ay + ah));
         if (fy < y) fy = y;
-        small_button("settings", x, fy, "Settings Folder", true);
-        float qw = small_button("quit", 0, 0, "Quit", true, false, true);
-        small_button("quit", x + cw - qw, fy, "Quit", true);
+        small_button("settings", x, fy, "打开配置目录", true);
+        float qw = small_button("quit", 0, 0, "退出", true, false, true);
+        small_button("quit", x + cw - qw, fy, "退出", true);
 #endif
 
-        // The disclaimer, top left.
-        float lsize = 0.78f * em;
-        float lx = ax + 2.4f * em, lw = fminf(28 * lsize, px0 - lx - 2 * em);
-        if (lw > 6 * lsize) {
-            std::vector<std::string> legal = wrap(Font::ui, lsize, "Unofficial fan port. Not affiliated with or endorsed by "
-                                                                   "Electronic Arts. Uses your own copy of the game.", lw);
-            for (size_t i = 0; i < legal.size(); ++i)
-                text(Font::ui, lsize, lx, ay + 1.6f * em + i * lsize * 1.35f, legal[i], rgb(0xf2f2ee, 0.6f));
+        // Top-left Mission Status Pill + Bottom-left Mac HD Controls & Active Profile Card.
+        float lsize = 0.75f * em;
+        float lx = ax + 1.85f * em, lw = fminf(30.0f * em, px0 - lx - 1.85f * em);
+        if (lw > 12 * lsize) {
+            std::string cur_res = settings_.get("resolution");
+            if (cur_res.empty()) cur_res = "1920x1200";
+            std::string hd_txt = settings_.get("enh_hdvehicles");
+            if (hd_txt == "3") hd_txt = "3x 超清";
+            else if (hd_txt == "2") hd_txt = "2x 高清";
+            else hd_txt = "原版";
+            std::string ui_txt = settings_.get("enh_uisize");
+            if (ui_txt.empty()) ui_txt = "1";
+            std::string mode_txt = settings_.get("enh_controls") == "modern" ? "现代左选右攻" : "经典原版";
+
+            // Top-left chamfered status pill
+            float pill_h = 3.25f * em;
+            SDL_FRect pill = {lx, ay + 1.4f * em, fminf(lw, 27.5f * em), pill_h};
+            float pcut = 0.65f * em;
+            polygon(clipped(pill, pcut), rgb(0x13171f, 0.84f), rgb(0x0b0e13, 0.90f), pill.y, pill.y + pill.h);
+            fill({pill.x, pill.y, 0.24f * em, pill.h - pcut}, kRed);
+            stroke(clipped(pill, pcut), true, density_, rgb(0x5b6776, 0.58f));
+            float pr = 0.24f * em;
+            disc(pill.x + 1.05f * em, pill.y + 1.02f * em, pr * 1.9f, {kOk.r, kOk.g, kOk.b, 0.22f});
+            disc(pill.x + 1.05f * em, pill.y + 1.02f * em, pr, kOk);
+            text(Font::display_bold, 0.80f * em, pill.x + 1.65f * em, pill.y + 0.55f * em,
+                 "APPLE SILICON 原生 ARM64 · 1:1 双引擎", kFg, 0.04f);
+            std::string spec = "分辨率 " + cur_res + "  ·  3D 载具 " + hd_txt + "  ·  侧边栏 " + ui_txt + "x";
+            text(Font::ui, 0.72f * em, pill.x + 1.05f * em, pill.y + 1.82f * em, spec, kGold);
+
+#if !LAUNCHER_IMPORTS
+            // Bottom-left chamfered Mac controls & HD summary glass card
+            float card_w = fminf(lw, 28.5f * em);
+            float gsize = 0.74f * em, gline = gsize * 1.52f;
+            float pad = 1.0f * em;
+            std::vector<std::pair<std::string, int>> raw_tips = {
+                {"双指滑动：平移战场   ·   双指捏合：视野缩放 (0.5x–3x)", 0},
+                {"Cmd + 左键：等效右键   ·   Option + 滚轮：精细缩放", 0},
+                {"Cmd + F / 回车：无边框全屏   ·   Cmd + +/-/0：缩放重置", 0},
+                {"当前画面：" + cur_res + " 超清 · " + mode_txt + " · 3D 载具 " + hd_txt, 1},
+            };
+            std::vector<std::pair<std::string, int>> tip_lines;
+            for (auto const &rt : raw_tips) {
+                for (auto const &wl : wrap(Font::ui, gsize, rt.first, card_w - pad * 2))
+                    tip_lines.push_back({wl, rt.second});
+            }
+            float card_h = pad * 1.85f + 1.55f * em + tip_lines.size() * gline;
+            float cy0 = ay + ah - pad_b - card_h;
+            if (cy0 > pill.y + pill.h + 1.2f * em) {
+                SDL_FRect cr = {lx, cy0, card_w, card_h};
+                float ccut = 0.8f * em;
+                polygon(clipped(cr, ccut), rgb(0x131720, 0.86f), rgb(0x0a0d12, 0.92f), cr.y, cr.y + cr.h);
+                polygon({{cr.x, cr.y}, {cr.x + cr.w - ccut, cr.y}, {cr.x + cr.w - ccut, cr.y + 0.16f * em}, {cr.x, cr.y + 0.16f * em}},
+                        kRed, kGold, cr.y, cr.y + 0.16f * em);
+                stroke(clipped(cr, ccut), true, density_, rgb(0x5b6776, 0.65f));
+                text(Font::display_bold, 0.84f * em, cr.x + pad, cr.y + pad * 0.72f, "MAC 触控板与快捷键速览", kFg, 0.05f);
+                float div_y = cr.y + pad * 0.72f + 1.22f * em;
+                fill({cr.x + pad, div_y, cr.w - pad * 2, density_}, rgb(0x5b6776, 0.35f));
+                float ty = div_y + 0.45f * em;
+                for (size_t i = 0; i < tip_lines.size(); ++i) {
+                    SDL_FColor c = tip_lines[i].second ? kOk : kDim;
+                    text(Font::ui, gsize, cr.x + pad, ty + i * gline, tip_lines[i].first, c);
+                }
+            }
+#endif
         }
     }
 

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Modified for the macOS Chinese fork by Fxk2020, 2026-12-19. See THIRD_PARTY.md.
 // Which game.exe builds the native port can read its data from (AGENTS.md "Native phase",
 // user decisions 2026-11-08: the port reads data the original stores from the user's installed
 // game.exe at run time, from the rebuilt target or from another build, locating the data per
@@ -122,6 +123,14 @@ const SectionSig kSteamSections[4] = {
     {".data", 0x3c9000, 0x3639c4, 0x3c9000, 0x68000, "b3913bb691a83981873c2c7409f669412acb9a056e6b41fb17f8c94bad67118e"},
     {".rsrc", 0x72d000, 0xa3d2c, 0x431000, 0xa4000, "3cac05fba16ce904c5c28abc46f975d8e73632491631da8feff3da43e5ee091d"},
 };
+// Localized / community 1.006 game.exe (4,485,392 B, SHA-256 fe67fdac5073530a...): exact 1.006 section
+// table, bit-for-bit identical .rdata and .rsrc, verified identical .data global layout.
+const SectionSig kCnSections[4] = {
+    {".text", 0x1000, 0x3985cd, 0x1000, 0x399000, nullptr},
+    {".rdata", 0x39a000, 0x2ec36, 0x39a000, 0x2f000, "d1f7a2a28320f0b075c8188410f331396308ed19c6bdeac8e5f9bd7900c7bd6e"},
+    {".data", 0x3c9000, 0x3639c4, 0x3c9000, 0x68000, "04ba6be1be9b30fa6a4414546367fadfd5a7df80ad7deb592c429b4881ddb038"},
+    {".rsrc", 0x72d000, 0x15fb8, 0x431000, 0x16000, "2ff34f0c7d65f9d8a896d99920a66064b6f31bd7a28032c521dc3ee356723d85"},
+};
 
 enum class Kind { target, same_data, other };
 
@@ -219,13 +228,15 @@ Kind classify(const unsigned char *file, size_t size, std::string const &whole_s
     // The builds read at the target's addresses: the game's own first (its reason is the one
     // given when none matches, unless only the Steam build's section table matched).
     struct Candidate { SectionSig const *sections; bool undo_yr_patches; };
-    Candidate const candidates[2] = {
+    Candidate const candidates[3] = {
         {game == Game::yr ? kYrSections : kTargetSections, game == Game::yr},
         {game == Game::yr ? kYrSteamSections : kSteamSections, false},
+        {game == Game::yr ? nullptr : kCnSections, false},
     };
     std::string reason;
     bool reason_from_layout = false;
     for (Candidate const &c : candidates) {
+        if (!c.sections) continue;
         bool layout = false;
         std::string r = match_sections(file, size, c.sections, c.undo_yr_patches, hex, layout);
         if (r.empty()) return Kind::same_data;

@@ -4,6 +4,19 @@ This repository is GPL-3.0-or-later (`LICENSE`). Retain `LICENSE`, `vendor/ra2-r
 notice below. It makes no new grant of rights in the original game: no game file, executable, extracted table
 or other original data is stored here, and the apps read the player's own installation at run time.
 
+## Changes in the mac-zh fork
+
+On 2026-12-19, Fxk2020 adapted [meastes/redalert2-modern at f94dd5b](https://github.com/meastes/redalert2-modern/tree/f94dd5b19484d2bc6df8466c6ab603965c70b114).
+The native engines, the SDL host and the original build system come from that project. This fork changes
+the Chinese launcher, macOS input, display presets, packaging, game data identification and multibyte text
+handling. It also adds a local Homebrew build entry point, documentation and ignore rules. The change to
+custom map names is applied by `yr/fixups.json` during source generation. Pinned vendor files and their PIN
+lists are unchanged. The launcher uses the system's Chinese fonts on macOS. No system font is redistributed.
+
+The changes are distributed under GPL-3.0-or-later with the existing third-party notices below. This is an
+unofficial port. Electronic Arts has no affiliation with this fork and does not endorse it. Command & Conquer
+and Red Alert are trademarks of Electronic Arts Inc. Players must supply their own game files.
+
 ## Where this repository's own text comes from
 
 The port code is an initial import from **redalert2-decomp** (the Red Alert 2 matching decompilation and its

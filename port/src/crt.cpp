@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Modified for the macOS Chinese fork by Fxk2020, 2026-12-19. See THIRD_PARTY.md.
 // The VC6 C runtime surface the recovered code calls, where libc on LP64 macOS
 // differs: UTF-16 wide strings (VC6 wchar_t is 16 bits), printf/scanf whose
 // %ld is 32 bits, 32-bit time_t, the VC6 rand() LCG, DOS paths in fopen/_open,
@@ -19,9 +20,12 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include <vector>
 
 using namespace ra2port;
 typedef uint16_t wch;
+
+extern "C" int MultiByteToWideChar(unsigned int code_page, unsigned int flags, const char *text, int length, wch *out, int size);
 
 namespace {
 
@@ -114,7 +118,20 @@ template <class C> void format(Out &out, const C *fmt, va_list ap)
             } else {
                 const char *v = va_arg(ap, const char *);
                 if (!v) v = "(null)";
-                for (int i = 0; v[i] && (prec < 0 || i < prec); ++i) s.push_back((unsigned char)v[i]);
+                if (out.wide) {
+                    int vlen = (int)strlen(v);
+                    if (prec >= 0 && prec < vlen) vlen = prec;
+                    if (vlen > 0) {
+                        int need = MultiByteToWideChar(0, 0, v, vlen, nullptr, 0);
+                        if (need > 0) {
+                            std::vector<wch> tmp((size_t)need);
+                            int got = MultiByteToWideChar(0, 0, v, vlen, tmp.data(), need);
+                            for (int i = 0; i < got; ++i) s.push_back((char16_t)tmp[i]);
+                        }
+                    }
+                } else {
+                    for (int i = 0; v[i] && (prec < 0 || i < prec); ++i) s.push_back((unsigned char)v[i]);
+                }
             }
             int pad = width - (int)s.size();
             if (!left) while (pad-- > 0) out.put(' ');
@@ -341,12 +358,15 @@ int ra2_iswdigit(int c) { return c >= '0' && c <= '9'; }
 int ra2_iswalpha(int c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= 0xC0 && c != 0xD7 && c != 0xF7); }
 size_t ra2_mbstowcs(wch *d, const char *s, size_t n)
 {
+    if (!s) return 0;
     size_t len = strlen(s);
-    if (!d) return len;
-    size_t i = 0;
-    for (; i < n && i < len; ++i) d[i] = (unsigned char)s[i];
-    if (i < n) d[i] = 0;
-    return i;
+    if (len == 0) { if (d && n > 0) d[0] = 0; return 0; }
+    if (!d) return (size_t)MultiByteToWideChar(0, 0, s, (int)len, nullptr, 0);
+    if (n == 0) return 0;
+    int written = MultiByteToWideChar(0, 0, s, (int)len, d, (int)n);
+    if (written < 0) return 0;
+    if ((size_t)written < n) d[written] = 0;
+    return (size_t)written;
 }
 size_t ra2_wcstombs(char *d, const wch *s, size_t n)
 {

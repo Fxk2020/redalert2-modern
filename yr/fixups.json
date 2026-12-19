@@ -226,6 +226,12 @@
   },
   {
    "file": "src/uicmnds2.cpp",
+   "old": "void __fastcall FUN_00735060(wchar_t * dest, char const * src, int max)\n{\n\twhile (*src && max) {\n\t\t*dest++ = (unsigned char)*src++;\n\t\tif (max != -1) {\n\t\t\tmax--;\n\t\t}\n\t}\n\t*dest = 0;\n}",
+   "new": "void __fastcall FUN_00735060(wchar_t * dest, char const * src, int max)\n{\n\tif (!dest || !src) {\n\t\treturn;\n\t}\n\tint slen = 0;\n\tbool has_high = false;\n\twhile (src[slen] && (max == -1 || slen < max)) {\n\t\tif ((unsigned char)src[slen] >= 0x80) {\n\t\t\thas_high = true;\n\t\t}\n\t\tslen++;\n\t}\n\tif (has_high) {\n\t\tint cap = (max == -1) ? slen : max;\n\t\tint n = MultiByteToWideChar(0, 0, src, slen, dest, cap);\n\t\tif (n >= 0) {\n\t\t\tdest[n] = 0;\n\t\t\treturn;\n\t\t}\n\t}\n\tfor (int i = 0; i < slen; ++i) {\n\t\tdest[i] = (unsigned char)src[i];\n\t}\n\tdest[slen] = 0;\n}",
+   "why": "macOS Chinese fork, 2026-12-19. Decode localized custom map titles through the existing multibyte conversion instead of widening individual bytes. Keep the original pinned source intact."
+  },
+  {
+   "file": "src/uicmnds2.cpp",
    "append": "uicmnds2_native.inc",
    "why": "StringTable::LoadString: uicmnds2.cpp defines it after #undef LoadString; units that include windows.h call it as LoadStringA (the Win32 macro). One definition, both spellings (an assembler alias)."
   },
