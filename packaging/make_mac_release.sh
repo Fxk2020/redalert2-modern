@@ -230,10 +230,31 @@ ZIP_SHA="$(awk -v f="${ASSET_BASE}.zip" '$2==f {print $1}' "$DIST_DIR/SHA256SUMS
 DMG_SIZE="$(du -h "$DMG_OUT" | awk '{print $1}')"
 ZIP_SIZE="$(du -h "$ZIP_OUT" | awk '{print $1}')"
 
-cat > "$DIST_DIR/RELEASE_NOTES.md" <<EOF
-## 红色警戒 2 & 尤里的复仇 · Mac 原生中文超清版（Apple Silicon）
+python3 - "$DIST_DIR/RELEASE_NOTES.md" \
+    "$MAC_MIN" "$ASSET_BASE" "$APP_DISPLAY_NAME" "$DMG_SIZE" "$ZIP_SIZE" \
+    "$SDL_VERSION" "$COMMIT_SHORT" "$COMMIT_FULL" "$TAG_LABEL" "$DMG_SHA" "$ZIP_SHA" <<'PY'
+import sys
+from pathlib import Path
 
-原生 ARM64 双引擎合并应用，支持在 **Apple Silicon Mac（M1 / M2 / M3 / M4 / M5，macOS ${MAC_MIN}+）** 上以 1:1 逻辑流畅运行《红色警戒 2（1.006）》与《尤里的复仇（1.001）》，并支持在主菜单内一键热切换。
+(
+    out_path,
+    mac_min,
+    asset_base,
+    app_name,
+    dmg_size,
+    zip_size,
+    sdl_ver,
+    commit_short,
+    commit_full,
+    tag_label,
+    dmg_sha,
+    zip_sha,
+) = sys.argv[1:]
+
+tag_suffix = f"，标签 `{tag_label}`" if tag_label else ""
+notes = f"""## 红色警戒 2 & 尤里的复仇 · Mac 原生中文超清版（Apple Silicon）
+
+原生 ARM64 双引擎合并应用，支持在 **Apple Silicon Mac（M1 / M2 / M3 / M4 / M5，macOS {mac_min}+）** 上以 1:1 逻辑流畅运行《红色警戒 2（1.006）》与《尤里的复仇（1.001）》，并支持在主菜单内一键热切换。
 
 > **重要说明（版权与资源）**：本发布包**仅包含开源原生程序（不含任何原版游戏数据）**。请自备合法取得的 Windows 版《红色警戒 2》/《尤里的复仇》完整文件夹，首次打开应用后选择该目录即可游玩，原文件夹不会被修改。
 
@@ -248,29 +269,31 @@ cat > "$DIST_DIR/RELEASE_NOTES.md" <<EOF
 ---
 
 ### 下载与安装（3 步开玩）
-1. 下载下方 **`${ASSET_BASE}.dmg`**（推荐，${DMG_SIZE}）或 **`${ASSET_BASE}.zip`**（${ZIP_SIZE}）。
-2. 双击打开 DMG，将 **「${APP_DISPLAY_NAME}.app」** 拖入 **Applications（应用程序）** 文件夹。
+1. 下载下方 **`{asset_base}.dmg`**（推荐，{dmg_size}）或 **`{asset_base}.zip`**（{zip_size}）。
+2. 双击打开 DMG，将 **「{app_name}.app」** 拖入 **Applications（应用程序）** 文件夹。
 3. **首次打开解除 macOS 隔离提示**（因未使用付费 Apple 开发者证书公证，从网络下载后首次打开可能提示“已损坏”或“无法验证开发者”）：打开「终端」粘贴运行下面一行命令即可正常打开：
-   \`\`\`sh
-   xattr -cr "/Applications/${APP_DISPLAY_NAME}.app"
-   \`\`\`
-4. 打开应用，点击 **「选择游戏目录…」** 指向包含 \`game.exe\` 与 \`ra2.mix\` 的文件夹，即可选择《红色警戒 2》或《尤里的复仇》开始游戏。
+   ```sh
+   xattr -cr "/Applications/{app_name}.app"
+   ```
+4. 打开应用，点击 **「选择游戏目录…」** 指向包含 `game.exe` 与 `ra2.mix` 的文件夹，即可选择《红色警戒 2》或《尤里的复仇》开始游戏。
 
 ---
 
 ### 兼容性与校验信息
-- **系统要求**：Apple Silicon Mac（arm64），macOS ${MAC_MIN} 及以上（内置从源码编译的 SDL ${SDL_VERSION}，无外部 Homebrew 依赖）。
-- **构建提交**：[\`${COMMIT_SHORT}\`](https://github.com/Fxk2020/redalert2-modern/tree/${COMMIT_FULL})（分支 \`mac-zh\`${TAG_LABEL:+，标签 \`${TAG_LABEL}\`}）
+- **系统要求**：Apple Silicon Mac（arm64），macOS {mac_min} 及以上（内置从源码编译的 SDL {sdl_ver}，无外部 Homebrew 依赖）。
+- **构建提交**：[`{commit_short}`](https://github.com/Fxk2020/redalert2-modern/tree/{commit_full})（分支 `mac-zh`{tag_suffix}）
 - **SHA-256 校验**：
-  - \`${ASSET_BASE}.dmg\`: \`${DMG_SHA}\`
-  - \`${ASSET_BASE}.zip\`: \`${ZIP_SHA}\`
+  - `{asset_base}.dmg`: `{dmg_sha}`
+  - `{asset_base}.zip`: `{zip_sha}`
 
 ---
 
 ### 开源许可与免责声明
-- 本分支基于 [meastes/redalert2-modern](https://github.com/meastes/redalert2-modern) 按 **GPL-3.0-or-later** 发布；完整许可、第三方署名与源码版本说明均随附于应用包内 \`Contents/Resources/licenses/\`。
+- 本分支基于 [meastes/redalert2-modern](https://github.com/meastes/redalert2-modern) 按 **GPL-3.0-or-later** 发布；完整许可、第三方署名与源码版本说明均随附于应用包内 `Contents/Resources/licenses/`。
 - 本项目为非官方开源移植，与 Electronic Arts Inc. 无关联。Command & Conquer 和 Red Alert 为 Electronic Arts Inc. 的商标。
-EOF
+"""
+Path(out_path).write_text(notes, encoding="utf-8")
+PY
 
 say "Release artifacts ready in $DIST_DIR/:"
 ls -lh "$DIST_DIR"
